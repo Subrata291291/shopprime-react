@@ -23,6 +23,8 @@ export interface Product {
   colors?: string[];
   sizes?: string[];
   sku?: string;
+  currencyCode?: string;
+  currencyMinorUnit?: number;
 }
 
 // ─── Cart ─────────────────────────────────────────────────────────────────────

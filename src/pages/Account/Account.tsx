@@ -6,6 +6,7 @@ import { useCart } from '../../context/CartContext';
 import { useWishlist } from '../../context/WishlistContext';
 import StatCard from '../../components/ui/StatCard';
 import ProductCard from '../../components/product/ProductCard';
+import { formatCurrency } from '../../utils/currency';
 import type { User as ApiUser, Order, WishlistItem, Address, Payment } from '../../services/api';
 
 type AddressForm = {
@@ -367,7 +368,7 @@ export default function Account() {
                               <td>{o.id}</td>
                               <td>{o.date}</td>
                               <td><span className={`db-status-badge ${('' + o.status).toLowerCase().replace(/\s+/g,'-')}`}>{o.status.toLowerCase()}</span></td>
-                              <td>${typeof o.total === 'number' ? o.total.toFixed(2) : o.total}</td>
+                              <td>{typeof o.total === 'number' ? formatCurrency(o.total) : o.total}</td>
                               <td><button className="db-btn-track" onClick={() => navigate(`/track-order?order=${encodeURIComponent(o.id)}`)}>Track</button></td>
                             </tr>
                           ))}
@@ -436,7 +437,7 @@ export default function Account() {
                             </div>
                             <div className="db-order-meta-group">
                               <span className="db-order-meta-label">Total Amount</span>
-                              <span className="db-order-meta-value amount">${typeof order.total === 'number' ? order.total.toFixed(2) : order.total}</span>
+                              <span className="db-order-meta-value amount">{typeof order.total === 'number' ? formatCurrency(order.total) : order.total}</span>
                             </div>
                             <div className={`db-order-card-status ${order.status.toLowerCase().replace(/\s+/g, '-')}`}>
                               <i className={`bi ${statusIcon}`}></i> {statusLabel}
@@ -713,7 +714,7 @@ export default function Account() {
                       <div className="order-item-name">{item.name}</div>
                       <div className="order-item-meta">{item.variant} • Qty: {item.qty}</div>
                     </div>
-                    <div className="order-item-price">${(item.price * item.qty).toFixed(2)}</div>
+                    <div className="order-item-price">{formatCurrency(item.price * item.qty)}</div>
                   </div>
                 ))}
               </div>
@@ -722,19 +723,19 @@ export default function Account() {
             <div className="order-detail-section order-totals">
               <div className="order-total-row">
                 <span>Subtotal</span>
-                <span>${typeof selectedOrder.subtotal === 'number' ? selectedOrder.subtotal.toFixed(2) : selectedOrder.subtotal}</span>
+                <span>{typeof selectedOrder.subtotal === 'number' ? formatCurrency(selectedOrder.subtotal) : selectedOrder.subtotal}</span>
               </div>
               <div className="order-total-row">
                 <span>Shipping</span>
-                <span>{selectedOrder.shipping === 'FREE' ? 'FREE' : `$${(selectedOrder.shipping as number).toFixed(2)}`}</span>
+                <span>{selectedOrder.shipping === 'FREE' ? 'FREE' : formatCurrency(selectedOrder.shipping as number)}</span>
               </div>
               <div className="order-total-row">
                 <span>Tax</span>
-                <span>${typeof selectedOrder.tax === 'number' ? selectedOrder.tax.toFixed(2) : selectedOrder.tax}</span>
+                <span>{typeof selectedOrder.tax === 'number' ? formatCurrency(selectedOrder.tax) : selectedOrder.tax}</span>
               </div>
               <div className="order-total-row order-total-final">
                 <span>Total</span>
-                <span>${typeof selectedOrder.total === 'number' ? selectedOrder.total.toFixed(2) : selectedOrder.total}</span>
+                <span>{typeof selectedOrder.total === 'number' ? formatCurrency(selectedOrder.total) : selectedOrder.total}</span>
               </div>
             </div>
 

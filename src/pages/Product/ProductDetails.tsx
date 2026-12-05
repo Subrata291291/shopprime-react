@@ -4,6 +4,7 @@ import { api } from '../../services/api';
 import ProductCard from '../../components/product/ProductCard';
 import { useCart } from '../../context/CartContext';
 import { useWishlist } from '../../context/WishlistContext';
+import { formatProductPrice } from '../../utils/currency';
 import Swiper from 'swiper/bundle';
 
 /* Colour map — matches the HTML's --swatch CSS variable approach */
@@ -37,7 +38,7 @@ function getProductDetails(product: any): DetailPanelData {
     return {
       highlights: product.highlights && product.highlights.length ? product.highlights : [],
       specs: product.attributes.map((attr: any) => ({
-        label: attr.name,
+        label: attr.label ?? attr.name,
         value: Array.isArray(attr.options) ? attr.options.join(', ') : String(attr.options || ''),
       })),
     };
@@ -437,9 +438,9 @@ export default function ProductDetails() {
 
           {/* Price row */}
           <div className="product-price-row">
-            <strong>${product.price.toFixed(2)}</strong>
+            <strong>{formatProductPrice(product.price, product)}</strong>
             {product.originalPrice && (
-              <span>${product.originalPrice.toFixed(2)}</span>
+              <span>{formatProductPrice(product.originalPrice, product)}</span>
             )}
             {discount > 0 && <small>Save {discount}%</small>}
           </div>

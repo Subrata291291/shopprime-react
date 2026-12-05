@@ -8,6 +8,14 @@ const config = {
   jwtToken: localStorage.getItem('shopprime_token') || '',
 };
 
+/**
+ * Mock mode is opt-in and development-only. Production builds must always use
+ * the live Zyraluxe Store API and zyra/v1 endpoints.
+ */
+export const isMockMode = (): boolean => {
+  return import.meta.env.DEV && import.meta.env.VITE_ENABLE_MOCK === 'true';
+};
+
 export const isWpConfigured = (): boolean => {
   return !!config.wpUrl && !isPlaceholderValue(config.wpUrl);
 };

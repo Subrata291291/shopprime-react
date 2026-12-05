@@ -1,4 +1,5 @@
 import { memo } from 'react';
+import { formatCurrency } from '../../utils/currency';
 
 interface OrderItemCardProps {
   image: string;
@@ -19,7 +20,7 @@ const OrderItemCard = memo(function OrderItemCard({ image, name, specs, qty, pri
         <div className="sidebar-item-specs" style={{ fontSize: '1.1rem', color: '#777', marginBottom: '0.4rem' }}>{specs}</div>
         <div className="sidebar-item-qty" style={{ fontSize: '1.1rem', color: '#999' }}>Qty: {qty}</div>
       </div>
-      <div className="sidebar-item-price text-end" style={{ fontSize: '1.3rem', fontWeight: 700, color: '#fff' }}>${price.toFixed(2)}</div>
+      <div className="sidebar-item-price text-end" style={{ fontSize: '1.3rem', fontWeight: 700, color: '#fff' }}>{formatCurrency(price)}</div>
     </div>
   );
 });

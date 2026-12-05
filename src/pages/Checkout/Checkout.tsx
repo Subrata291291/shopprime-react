@@ -3,6 +3,8 @@ import { Link, useNavigate } from 'react-router-dom';
 import { useCart } from '../../context/CartContext';
 import { useAuth } from '../../context/AuthContext';
 import { api } from '../../services/api';
+import { buildCheckoutOrderPayload } from '../../services/orderPayload';
+import { formatCurrency } from '../../utils/currency';
 import OrderItemCard from '../../components/ui/OrderItemCard';
 import type { Address } from '../../services/api';
 
@@ -181,7 +183,7 @@ const GuestCheckout = ({ items, subtotal, onComplete, onLogin, submitting }: {
                   <span className="delivery-name">{option.name}</span>
                   <span className="delivery-desc">{option.delivery}</span>
                 </label>
-                <span className="delivery-price">₹{option.price.toFixed(2)}</span>
+                <span className="delivery-price">{formatCurrency(option.price)}</span>
               </div>
             </div>
             ))}
@@ -216,9 +218,9 @@ const GuestCheckout = ({ items, subtotal, onComplete, onLogin, submitting }: {
               />
             ))}
           </div>
-          <div className="price-line"><span className="price-label">Subtotal</span><span className="price-value" id="guest-subtotal">{promoApplied ? <><span style={{ textDecoration: 'line-through', color: '#777' }}>${subtotal.toFixed(2)}</span> <span style={{ color: '#4dff4d' }}>${finalSubtotal.toFixed(2)}</span></> : `$${subtotal.toFixed(2)}`}</span></div>
-          <div className="price-line"><span className="price-label">Delivery</span><span className="price-value">₹{shipping.price.toFixed(2)}</span></div>
-          <div className="price-total"><span className="price-total-label">Total</span><span className="price-total-value guest-total-amount">${total.toFixed(2)}</span></div>
+          <div className="price-line"><span className="price-label">Subtotal</span><span className="price-value" id="guest-subtotal">{promoApplied ? <><span style={{ textDecoration: 'line-through', color: '#777' }}>{formatCurrency(subtotal)}</span> <span style={{ color: '#4dff4d' }}>{formatCurrency(finalSubtotal)}</span></> : formatCurrency(subtotal)}</span></div>
+          <div className="price-line"><span className="price-label">Delivery</span><span className="price-value">{formatCurrency(shipping.price)}</span></div>
+          <div className="price-total"><span className="price-total-label">Total</span><span className="price-total-value guest-total-amount">{formatCurrency(total)}</span></div>
           <button className="confirm-btn guest-purchase-btn" style={{ background: '#ff6b35' }} onClick={handleGuestSubmit} disabled={submitting}>
             {submitting ? 'Processing...' : 'Complete Purchase'} <i className="bi bi-lock-fill"></i>
           </button>
@@ -360,12 +362,8 @@ export default function Checkout() {
     const orderPhone = selectedAddress?.phone || data.phone || '';
     const paymentMethodLabel = data.paymentMethod || 'Razorpay';
     const paymentBrandLabel = data.paymentBrand || 'Razorpay';
-    const orderPayload = {
-      items: items.map((item) => ({
-        product: item.product,
-        quantity: item.quantity,
-        selectedColor: item.selectedColor,
-      })),
+    const orderPayload = buildCheckoutOrderPayload({
+      items,
       shippingMethod: data.shippingMethod || loggedInShippingOption.name,
       shippingCost: data.shipping || loggedInShipping,
       shippingAddress: {
@@ -382,9 +380,8 @@ export default function Checkout() {
       phone: orderPhone,
       paymentMethod: paymentMethodLabel,
       paymentBrand: paymentBrandLabel,
-      paymentGateway: 'razorpay',
       billingNote: `Paid via ${paymentBrandLabel}`,
-    };
+    });
     try {
       const result = await api.createOrder(orderPayload);
       const orderDate = new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
@@ -574,7 +571,7 @@ export default function Checkout() {
                           <span className="delivery-name">{option.name}</span>
                           <span className="delivery-desc">{option.delivery}</span>
                         </label>
-                        <span className="delivery-price">₹{option.price.toFixed(2)}</span>
+                        <span className="delivery-price">{formatCurrency(option.price)}</span>
                       </div>
                     </div>
                   ))}
@@ -600,7 +597,7 @@ export default function Checkout() {
                         <button className="remove-btn" type="button" onClick={() => removeFromCart(item.product.id)}>REMOVE</button>
                       </div>
                     </div>
-                    <div className="item-price">${(item.product.price * item.quantity).toFixed(2)}</div>
+                    <div className="item-price">{formatCurrency(item.product.price * item.quantity)}</div>
                   </div>
                 ))}
               </div>
@@ -614,10 +611,10 @@ export default function Checkout() {
               </div>
               <div className="price-section">
                 <h3 className="price-section-title">PRICE DETAILS</h3>
-                <div className="price-line"><span className="price-label">Price ({items.length} {items.length === 1 ? 'item' : 'items'})</span><span className="price-value">${subtotal.toFixed(2)}</span></div>
-                <div className="price-line"><span className="price-label">Discount</span><span className="price-value discount">-$0.00</span></div>
-                <div className="price-line"><span className="price-label">Delivery ({loggedInShippingOption.name})</span><span className="price-value">₹{loggedInShipping.toFixed(2)}</span></div>
-                <div className="price-total"><span className="price-total-label">Total Amount</span><span className="price-total-value">${loggedInTotal.toFixed(2)}</span></div>
+                <div className="price-line"><span className="price-label">Price ({items.length} {items.length === 1 ? 'item' : 'items'})</span><span className="price-value">{formatCurrency(subtotal)}</span></div>
+                <div className="price-line"><span className="price-label">Discount</span><span className="price-value discount">-{formatCurrency(0)}</span></div>
+                <div className="price-line"><span className="price-label">Delivery ({loggedInShippingOption.name})</span><span className="price-value">{formatCurrency(loggedInShipping)}</span></div>
+                <div className="price-total"><span className="price-total-label">Total Amount</span><span className="price-total-value">{formatCurrency(loggedInTotal)}</span></div>
                 <button
                   className="confirm-btn"
                   onClick={() => handleComplete({

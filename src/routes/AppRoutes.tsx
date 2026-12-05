@@ -12,6 +12,7 @@ import ThankYou from "../pages/ThankYou/ThankYou";
 import TrackOrder from "../pages/TrackOrder/TrackOrder";
 import Auth from "../pages/Auth/Auth";
 import Wishlist from "../pages/Wishlist/Wishlist";
+import NotFound from "../pages/NotFound/NotFound";
 
 const AppRoutes = () => {
   return (
@@ -45,6 +46,8 @@ const AppRoutes = () => {
           <Route path="/auth" element={<Auth />} />
 
           <Route path="/wishlist" element={<Wishlist />} />
+
+          <Route path="*" element={<NotFound />} />
 
         </Route>
 

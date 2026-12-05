@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { api } from '../../services/api';
+import { formatCurrency } from '../../utils/currency';
 import ActivityLogItem from '../../components/ui/ActivityLogItem';
 import type { Order } from '../../services/api';
 
@@ -211,7 +212,7 @@ export default function TrackOrder() {
                     <div className="to-ship-name">{item.name}</div>
                     <div className="to-ship-meta">Qty: {item.qty} &bull; {item.variant}</div>
                     <div className="to-ship-meta to-ship-price-meta">
-                      ${item.price.toFixed(2)}
+                      {formatCurrency(item.price)}
                     </div>
                   </div>
                 </div>
@@ -219,18 +220,18 @@ export default function TrackOrder() {
 
               <div className="to-price-line">
                 <span className="to-price-label">Subtotal</span>
-                <span className="to-price-val">${order.subtotal.toFixed(2)}</span>
+                <span className="to-price-val">{formatCurrency(order.subtotal)}</span>
               </div>
               <div className="to-price-line">
                 <span className="to-price-label">Shipping</span>
                 <span className={`to-price-val${order.shipping === 'FREE' ? ' free' : ''}`}>
-                  {order.shipping === 'FREE' ? 'FREE' : `$${(order.shipping as number).toFixed(2)}`}
+                  {order.shipping === 'FREE' ? 'FREE' : formatCurrency(order.shipping as number)}
                 </span>
               </div>
 
               <div className="to-total-row">
                 <span className="to-total-label">Total</span>
-                <span className="to-total-val">${order.total.toFixed(2)}</span>
+                <span className="to-total-val">{formatCurrency(order.total)}</span>
               </div>
             </div>
 

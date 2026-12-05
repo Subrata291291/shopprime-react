@@ -14,6 +14,7 @@ import "./assets/styles/main.css";
 import { CartProvider } from "./context/CartContext";
 import { WishlistProvider } from "./context/WishlistContext";
 import { AuthProvider } from "./context/AuthContext";
+import ErrorBoundary from "./components/common/ErrorBoundary";
 
 ReactDOM.createRoot(
   document.getElementById("root")!
@@ -22,7 +23,9 @@ ReactDOM.createRoot(
     <AuthProvider>
       <CartProvider>
         <WishlistProvider>
-          <App />
+          <ErrorBoundary>
+            <App />
+          </ErrorBoundary>
           <ToastContainer
             position="top-right"
             autoClose={3000}

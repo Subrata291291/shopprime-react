@@ -1,4 +1,4 @@
-import { isStoreConfigured, isWpConfigured } from '../config';
+import { isMockMode, isStoreConfigured, isWpConfigured } from '../config';
 import { mockUser, mockOrders, mockAddresses, mockPayments } from '../data/mock';
 import type { MockUser, MockOrder, MockOrderItem, MockWishlistItem, MockAddress, MockPayment } from '../data/mock';
 import { wpService } from './wp';
@@ -43,99 +43,110 @@ export const api = {
 
   // ─── Auth / User ────────────────────────────────────────────────────
   login: async (username: string, password: string) => {
-    if (isWpConfigured()) return wpService.login(username, password);
-    return delay({ token: 'mock-token', user: mockUser });
+    if (isMockMode()) return delay({ token: 'mock-token', user: mockUser });
+    if (!isWpConfigured()) throw new Error('Zyraluxe authentication API is not configured.');
+    return wpService.login(username, password);
   },
 
   register: async (username: string, email: string, password: string) => {
-    if (isWpConfigured()) return wpService.register(username, email, password);
-    return delay({ token: 'mock-token', user: { ...mockUser, name: username, email } });
+    if (isMockMode()) return delay({ token: 'mock-token', user: { ...mockUser, name: username, email } });
+    if (!isWpConfigured()) throw new Error('Zyraluxe authentication API is not configured.');
+    return wpService.register(username, email, password);
   },
 
   getUser: async (): Promise<User> => {
-    if (isWpConfigured()) return wpService.getCurrentUser();
-    return delay(mockUser);
+    if (isMockMode()) return delay(mockUser);
+    if (!isWpConfigured()) throw new Error('Zyraluxe authentication API is not configured.');
+    return wpService.getCurrentUser();
   },
 
   // ─── Orders ─────────────────────────────────────────────────────────
   getOrders: async (): Promise<Order[]> => {
-    if (isWpConfigured()) return wpService.getOrders();
-    return delay(mockOrders);
+    if (isMockMode()) return delay(mockOrders);
+    if (!isWpConfigured()) return [];
+    return wpService.getOrders();
   },
 
   getOrder: async (orderId: string): Promise<Order | undefined> => {
-    if (isWpConfigured()) return wpService.getOrder(orderId);
-    return delay(mockOrders.find((o) => o.id === orderId));
+    if (isMockMode()) return delay(mockOrders.find((o) => o.id === orderId));
+    if (!isWpConfigured()) return undefined;
+    return wpService.getOrder(orderId);
   },
 
   createOrder: async (orderData: any) => {
-    if (isWpConfigured()) return wpService.createOrder(orderData);
+    if (isMockMode()) {
+      const normalizeItem = (item: any): MockOrderItem => ({
+        id: typeof item.id === 'number' ? item.id : item.product?.id ?? Date.now(),
+        name: item.name ?? item.product?.name ?? 'Product',
+        image: item.image ?? item.product?.image ?? '',
+        qty: item.qty ?? item.quantity ?? 1,
+        variant: item.variant ?? item.selectedColor ?? 'Standard',
+        price: item.price ?? item.product?.price ?? 0,
+      });
 
-    const normalizeItem = (item: any): MockOrderItem => ({
-      id: typeof item.id === 'number' ? item.id : item.product?.id ?? Date.now(),
-      name: item.name ?? item.product?.name ?? 'Product',
-      image: item.image ?? item.product?.image ?? '',
-      qty: item.qty ?? item.quantity ?? 1,
-      variant: item.variant ?? item.selectedColor ?? 'Standard',
-      price: item.price ?? item.product?.price ?? 0,
-    });
+      const newOrder: MockOrder = {
+        id: `SP-${Math.floor(100000 + Math.random() * 900000)}`,
+        date: new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }),
+        estimatedDelivery: new Date(Date.now() + 4 * 24 * 60 * 60 * 1000).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }),
+        total: orderData.total ?? 0,
+        subtotal: orderData.subtotal ?? 0,
+        shipping: orderData.shipping ?? orderData.shippingCost ?? 'FREE',
+        shippingMethod: orderData.shippingMethod ?? ((orderData.shippingCost ?? 0) > 0 ? 'Express Delivery' : 'Standard Shipping'),
+        tax: orderData.tax ?? 0,
+        paymentMethod: orderData.paymentMethod ?? 'Credit / Debit Card',
+        paymentBrand: orderData.paymentBrand ?? 'Card',
+        billingNote: orderData.billingNote ?? `Paid via ${orderData.paymentBrand ?? 'Card'}`,
+        shippingAddress: orderData.shippingAddress ?? {
+          name: orderData.name ?? 'Guest User',
+          address: orderData.address ?? 'Guest Address',
+          city: orderData.city ?? 'City',
+          country: orderData.country ?? 'United States',
+        },
+        status: orderData.status ?? 'Ordered',
+        items: Array.isArray(orderData.items) ? orderData.items.map(normalizeItem) : [],
+        lastSeenPlace: 'Order received at warehouse',
+        lastSeenTime: 'Just now',
+        activity: [
+          { time: 'Just now', desc: 'Order confirmed and received', type: 'primary', icon: 'bi-check-lg' },
+          { time: 'Packing', desc: 'Your order is being packed', type: 'secondary', icon: 'bi-box-seam' },
+          { time: 'Ready for dispatch', desc: 'Shipment will leave soon', type: 'secondary', icon: 'bi-truck' },
+        ],
+      };
 
-    const newOrder: MockOrder = {
-      id: `SP-${Math.floor(100000 + Math.random() * 900000)}`,
-      date: new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }),
-      estimatedDelivery: new Date(Date.now() + 4 * 24 * 60 * 60 * 1000).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }),
-      total: orderData.total ?? 0,
-      subtotal: orderData.subtotal ?? 0,
-      shipping: orderData.shipping ?? orderData.shippingCost ?? 'FREE',
-      shippingMethod: orderData.shippingMethod ?? ((orderData.shippingCost ?? 0) > 0 ? 'Express Delivery' : 'Standard Shipping'),
-      tax: orderData.tax ?? 0,
-      paymentMethod: orderData.paymentMethod ?? 'Credit / Debit Card',
-      paymentBrand: orderData.paymentBrand ?? 'Card',
-      billingNote: orderData.billingNote ?? `Paid via ${orderData.paymentBrand ?? 'Card'}`,
-      shippingAddress: orderData.shippingAddress ?? {
-        name: orderData.name ?? 'Guest User',
-        address: orderData.address ?? 'Guest Address',
-        city: orderData.city ?? 'City',
-        country: orderData.country ?? 'United States',
-      },
-      status: orderData.status ?? 'Ordered',
-      items: Array.isArray(orderData.items) ? orderData.items.map(normalizeItem) : [],
-      lastSeenPlace: 'Order received at warehouse',
-      lastSeenTime: 'Just now',
-      activity: [
-        { time: 'Just now', desc: 'Order confirmed and received', type: 'primary', icon: 'bi-check-lg' },
-        { time: 'Packing', desc: 'Your order is being packed', type: 'secondary', icon: 'bi-box-seam' },
-        { time: 'Ready for dispatch', desc: 'Shipment will leave soon', type: 'secondary', icon: 'bi-truck' },
-      ],
-    };
+      mockOrders.unshift(newOrder);
+      return delay(newOrder);
+    }
 
-    mockOrders.unshift(newOrder);
-    return delay(newOrder);
+    if (!isWpConfigured()) throw new Error('Zyraluxe order API is not configured.');
+    return wpService.createOrder(orderData);
   },
 
   createRazorpayOrder: async (orderId: number, paymentToken: string) => {
-    if (!isWpConfigured()) throw new Error('Razorpay is unavailable in mock mode.');
+    if (isMockMode() || !isWpConfigured()) throw new Error('Razorpay is unavailable without the live Zyraluxe API.');
     return wpService.createRazorpayOrder(orderId, paymentToken);
   },
 
   verifyRazorpayPayment: async (orderId: number, paymentToken: string, payment: any) => {
-    if (!isWpConfigured()) throw new Error('Razorpay is unavailable in mock mode.');
+    if (isMockMode() || !isWpConfigured()) throw new Error('Razorpay is unavailable without the live Zyraluxe API.');
     return wpService.verifyRazorpayPayment(orderId, paymentToken, payment);
   },
 
   // ─── Customer Data ──────────────────────────────────────────────────
   getWishlist: async (): Promise<WishlistItem[]> => {
-    if (isWpConfigured()) return wpService.getWishlist();
-    return delay([]);
+    if (isMockMode()) return delay([]);
+    if (!isWpConfigured()) return [];
+    return wpService.getWishlist();
   },
 
   getAddresses: async (): Promise<Address[]> => {
-    if (isWpConfigured()) return wpService.getAddresses();
-    return delay(mockAddresses);
+    if (isMockMode()) return delay(mockAddresses);
+    if (!isWpConfigured()) return [];
+    return wpService.getAddresses();
   },
 
   getPayments: async (): Promise<Payment[]> => {
-    if (isWpConfigured()) return wpService.getPayments();
-    return delay(mockPayments);
+    if (isMockMode()) return delay(mockPayments);
+    if (!isWpConfigured()) return [];
+    return wpService.getPayments();
   },
 };

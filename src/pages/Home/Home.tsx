@@ -6,6 +6,7 @@ import { api } from '../../services/api';
 import ProductCard from '../../components/product/ProductCard';
 import Section from '../../components/ui/Section';
 import { useCart } from '../../context/CartContext';
+import { formatProductPrice } from '../../utils/currency';
 
 const HERO_SLIDES = [
   {
@@ -299,8 +300,8 @@ export default function Home() {
                     <h3>{deal.name}</h3>
                     <p>{deal.description?.slice(0, 60) || ''}</p>
                     <div className="deals-feature-price">
-                      <strong>${deal.price.toFixed(2)}</strong>
-                      {deal.originalPrice && <span>${deal.originalPrice.toFixed(2)}</span>}
+                      <strong>{formatProductPrice(deal.price, deal)}</strong>
+                      {deal.originalPrice && <span>{formatProductPrice(deal.originalPrice, deal)}</span>}
                     </div>
                   </div>
                 </Link>

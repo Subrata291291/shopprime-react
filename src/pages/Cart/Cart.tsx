@@ -6,6 +6,7 @@ import CartItemCard from '../../components/ui/CartItemCard';
 import EmptyState from '../../components/ui/EmptyState';
 import Swiper from 'swiper/bundle';
 import ProductCard from '../../components/product/ProductCard';
+import { formatCurrency } from '../../utils/currency';
 
 export default function Cart() {
   const { items, removeFromCart, updateQuantity, subtotal, itemCount, clearCart } = useCart();
@@ -120,11 +121,11 @@ export default function Cart() {
           <div className="summary-lines">
             <div className="summary-row">
               <span>Subtotal</span>
-              <strong>₹{subtotal.toFixed(2)}</strong>
+              <strong>{formatCurrency(subtotal)}</strong>
             </div>
             <div className="summary-row">
               <span>Shipping</span>
-              <strong>{shipping === 0 ? 'FREE' : `₹${shipping.toFixed(2)}`}</strong>
+              <strong>{shipping === 0 ? 'FREE' : formatCurrency(shipping)}</strong>
             </div>
             <div className="summary-row shipping-note-row">
               <span className="shipping-note">Xpressbees Surface ( Delivery by Sep 15, 2026 )</span>
@@ -133,7 +134,7 @@ export default function Cart() {
 
           <div className="summary-total">
             <span>Estimated total</span>
-            <strong>₹{total.toFixed(2)}</strong>
+            <strong>{formatCurrency(total)}</strong>
           </div>
 
           <Link className="btn summary-btn-primary" to="/checkout">

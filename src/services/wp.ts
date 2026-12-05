@@ -1,5 +1,5 @@
 import axios from 'axios';
-import config, { isStoreConfigured, isWpConfigured } from '../config';
+import config, { isMockMode, isStoreConfigured, isWpConfigured } from '../config';
 import type { Product, ShopFilters } from '../types';
 import { mockUser, mockOrders, mockWishlist, mockAddresses, mockPayments } from '../data/mock';
 
@@ -35,13 +35,14 @@ headlessApi.interceptors.request.use((req) => {
 wpApi.interceptors.response.use(
   (res) => res,
   (err) => {
-    if (!isWpConfigured()) return Promise.reject(err);
-    console.warn('[WP API]', err.response?.status, err.config?.url);
+    if (import.meta.env.DEV && isWpConfigured()) {
+      console.warn('[WP API]', err.response?.status, err.config?.url);
+    }
     return Promise.reject(err);
   }
 );
 
-function wpProductToProduct(wp: any): Product {
+export function wpProductToProduct(wp: any): Product {
   const isStoreProduct = Boolean(wp.prices);
   const minorUnit = Number(wp.prices?.currency_minor_unit ?? 2);
   const divisor = 10 ** (Number.isFinite(minorUnit) ? minorUnit : 2);
@@ -190,18 +191,17 @@ function wpProductToProduct(wp: any): Product {
 
   const parsedAttributes = Array.isArray(wp.attributes)
     ? wp.attributes
-        .filter((attr: any) => attr.name && Array.isArray(attr.options) && attr.options.length)
+        .filter((attr: any) => (attr.name || attr.label) && Array.isArray(attr.options) && attr.options.length)
         .map((attr: any) => ({
-          name: normalizeText(attr.name),
+          label: normalizeText(attr.label || attr.name),
           options: attr.options.map((option: unknown) => normalizeText(option)),
         }))
     : [];
 
-  const attributeSpecs = parsedAttributes
-    .map((attr: { name: string; options: string[] }) => ({
-      label: attr.name,
-      value: attr.options.join(', '),
-    }));
+  const attributeSpecs = parsedAttributes.map((attr: { label: string; options: string[] }) => ({
+    label: attr.label,
+    value: attr.options.join(', '),
+  }));
 
   const highlights = parseJsonArray(meta.highlights || meta.highlight || meta.product_highlights || wp.short_description);
   const specs = parseSpecs(meta.specs || meta.product_specs) || attributeSpecs;
@@ -231,13 +231,15 @@ function wpProductToProduct(wp: any): Product {
     colors: parseJsonArray(meta.colors),
     sizes: parseJsonArray(meta.sizes),
     sku: wp.sku || undefined,
+    currencyCode: isStoreProduct ? (wp.prices?.currency_code || 'INR') : undefined,
+    currencyMinorUnit: isStoreProduct ? minorUnit : undefined,
     highlights,
     specs,
     attributes: parsedAttributes,
   };
 }
 
-function mapStatus(status: string): 'Ordered' | 'Shipped' | 'In Transit' | 'Delivered' {
+export function mapStatus(status: string): 'Ordered' | 'Shipped' | 'In Transit' | 'Delivered' {
   switch (status) {
     case 'pending': case 'processing': return 'Ordered';
     case 'completed': return 'Delivered';
@@ -248,6 +250,7 @@ function mapStatus(status: string): 'Ordered' | 'Shipped' | 'In Transit' | 'Deli
 export const wpService = {
   // ─── Products ──────────────────────────────────────────────────────
   async getProducts(filters?: Partial<ShopFilters>): Promise<Product[]> {
+    if (isMockMode()) return [];
     if (!isStoreConfigured()) return [];
 
     const params: any = { per_page: 100 };
@@ -287,6 +290,7 @@ export const wpService = {
   },
 
   async getProduct(id: number): Promise<Product | null> {
+    if (isMockMode()) return null;
     if (!isStoreConfigured()) return null;
     try {
       const { data } = await storeApi.get(`/products/${id}`);
@@ -297,6 +301,7 @@ export const wpService = {
   },
 
   async getRelatedProducts(id: number, limit = 5): Promise<Product[]> {
+    if (isMockMode()) return [];
     if (!isStoreConfigured()) return [];
     const { data } = await storeApi.get('/products', {
       params: { related: id, per_page: limit },
@@ -305,6 +310,7 @@ export const wpService = {
   },
 
   async getCategories(): Promise<string[]> {
+    if (isMockMode()) return [];
     if (!isStoreConfigured()) return [];
     const { data } = await storeApi.get('/products/categories', { params: { per_page: 100 } });
     return data.map((c: any) => c.name).filter((n: any) => Boolean(n));
@@ -316,9 +322,8 @@ export const wpService = {
 
   // ─── Orders ─────────────────────────────────────────────────────────
   async getOrders(): Promise<any[]> {
-    if (!isWpConfigured()) {
-      return [];
-    }
+    if (isMockMode()) return mockOrders;
+    if (!isWpConfigured()) return [];
     const { data } = await headlessApi.get('/orders');
     const orders = Array.isArray(data) ? data : [];
     return orders.map((o: any) => ({
@@ -346,9 +351,10 @@ export const wpService = {
   },
 
   async getOrder(orderId: string): Promise<any> {
-    if (!isWpConfigured()) {
+    if (isMockMode()) {
       return mockOrders.find((o) => o.id === orderId) || null;
     }
+    if (!isWpConfigured()) return null;
     const id = orderId.replace('#', '');
     const { data } = await headlessApi.get(`/orders/${id}`);
     return {
@@ -374,9 +380,11 @@ export const wpService = {
   },
 
   async createOrder(orderData: any): Promise<any> {
-    // If WP isn't configured, return a mock order immediately
-    if (!isWpConfigured()) {
+    if (isMockMode()) {
       return { id: `SP-${Math.floor(100000 + Math.random() * 900000)}`, ...orderData };
+    }
+    if (!isWpConfigured()) {
+      throw new Error('Zyraluxe order API is not configured.');
     }
 
     const fullName = String(orderData.shippingAddress?.name || 'Guest User').trim().split(/\s+/);
@@ -436,8 +444,11 @@ export const wpService = {
 
   // ─── Auth / Customer ────────────────────────────────────────────────
   async register(username: string, email: string, password: string): Promise<{ token: string; user: any } | null> {
-    if (!isWpConfigured()) {
+    if (isMockMode()) {
       return { token: 'mock-token', user: { ...mockUser, name: username, email } };
+    }
+    if (!isWpConfigured()) {
+      throw new Error('Zyraluxe authentication API is not configured.');
     }
     const { data } = await headlessApi.post('/auth/register', { username, email, password });
     config.jwtToken = data.token || '';
@@ -445,8 +456,11 @@ export const wpService = {
   },
 
   async login(username: string, password: string): Promise<{ token: string; user: any } | null> {
-    if (!isWpConfigured()) {
+    if (isMockMode()) {
       return { token: 'mock-token', user: mockUser };
+    }
+    if (!isWpConfigured()) {
+      throw new Error('Zyraluxe authentication API is not configured.');
     }
     const { data } = await headlessApi.post('/auth/login', { username, password });
     config.jwtToken = data.token || '';
@@ -454,8 +468,11 @@ export const wpService = {
   },
 
   async getCurrentUser(): Promise<any> {
-    if (!isWpConfigured()) {
+    if (isMockMode()) {
       return mockUser;
+    }
+    if (!isWpConfigured()) {
+      throw new Error('Zyraluxe authentication API is not configured.');
     }
     const { data } = await headlessApi.get('/auth/me');
     return data.user;
@@ -463,8 +480,11 @@ export const wpService = {
 
   // ─── Customer Data ──────────────────────────────────────────────────
   async getAddresses(): Promise<any[]> {
-    if (!isWpConfigured()) {
+    if (isMockMode()) {
       return mockAddresses;
+    }
+    if (!isWpConfigured()) {
+      return [];
     }
     try {
       const { data } = await headlessApi.get('/customer/address');
@@ -490,15 +510,21 @@ export const wpService = {
   },
 
   async getPayments(): Promise<any[]> {
-    if (!isWpConfigured()) {
+    if (isMockMode()) {
       return mockPayments;
+    }
+    if (!isWpConfigured()) {
+      return [];
     }
     return [];
   },
 
   async getWishlist(): Promise<any[]> {
-    if (!isWpConfigured()) {
+    if (isMockMode()) {
       return mockWishlist;
+    }
+    if (!isWpConfigured()) {
+      return [];
     }
     return [];
   },

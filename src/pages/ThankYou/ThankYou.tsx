@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useLocation, useNavigate, Link } from 'react-router-dom';
+import { formatCurrency } from '../../utils/currency';
 import './ThankYou.css';
 
 interface OrderItem {
@@ -180,7 +181,7 @@ export default function ThankYou() {
                       <div className="ty-item-specs">{item.specs}</div>
                       <div className="ty-item-qty">Qty: {item.qty}</div>
                     </div>
-                    <div className="ty-item-price">${item.price.toFixed(2)}</div>
+                    <div className="ty-item-price">{formatCurrency(item.price)}</div>
                   </div>
                 ))}
               </div>
@@ -227,21 +228,21 @@ export default function ThankYou() {
                 <div className="ty-card-title">Price Summary</div>
                 <div className="ty-price-line">
                   <span className="ty-price-label">Subtotal ({order.items.length} items)</span>
-                  <span className="ty-price-val">${order.subtotal.toFixed(2)}</span>
+                  <span className="ty-price-val">{formatCurrency(order.subtotal)}</span>
                 </div>
                 <div className="ty-price-line">
                   <span className="ty-price-label">Shipping</span>
                   <span className="ty-price-val free">
-                    {order.shipping === 0 || order.shipping === 'FREE' ? 'FREE' : `$${(order.shipping as number).toFixed(2)}`}
+                    {order.shipping === 0 || order.shipping === 'FREE' ? 'FREE' : formatCurrency(order.shipping as number)}
                   </span>
                 </div>
                 <div className="ty-price-line">
                   <span className="ty-price-label">Tax</span>
-                  <span className="ty-price-val">${order.tax.toFixed(2)}</span>
+                  <span className="ty-price-val">{formatCurrency(order.tax)}</span>
                 </div>
                 <div className="ty-total-row">
                   <span className="ty-total-label">Order Total</span>
-                  <span className="ty-total-val">${order.total.toFixed(2)}</span>
+                  <span className="ty-total-val">{formatCurrency(order.total)}</span>
                 </div>
               </div>
 

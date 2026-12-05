@@ -1,5 +1,6 @@
 import { memo, useCallback } from 'react';
 import { MAX_PRICE } from '../../data/products';
+import { formatCurrency } from '../../utils/currency';
 import type { ShopFilters } from '../../types';
 
 interface ShopSidebarProps {
@@ -66,8 +67,8 @@ const ShopSidebar = memo(function ShopSidebar({ filters, categories, brands, pri
         <h4>Price Range</h4>
         <div className="price-range-wrap">
           <div className="price-inputs">
-            <span className="price-value">$0</span>
-            <span className="price-value">${Math.min(filters.maxPrice, priceMax).toLocaleString()}</span>
+            <span className="price-value">{formatCurrency(0, 'INR', 0)}</span>
+            <span className="price-value">{formatCurrency(Math.min(filters.maxPrice, priceMax), 'INR', 0)}</span>
           </div>
           <input
             type="range"

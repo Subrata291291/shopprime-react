@@ -1,6 +1,7 @@
 import { memo } from 'react';
 import { Link } from 'react-router-dom';
 import { useCart } from '../../context/CartContext';
+import { formatProductPrice } from '../../utils/currency';
 import type { Product } from '../../types';
 
 interface ProductCardProps {
@@ -52,9 +53,9 @@ const ProductCard = memo(function ProductCard({ product, showWishlistControls = 
           <span className="rating-count">({product.reviewCount.toLocaleString()})</span>
         </div>
         <div className="product-price">
-          <span className="price-current">${product.price.toFixed(2)}</span>
+          <span className="price-current">{formatProductPrice(product.price, product)}</span>
           {product.originalPrice && (
-            <span className="price-original">${product.originalPrice.toFixed(2)}</span>
+            <span className="price-original">{formatProductPrice(product.originalPrice, product)}</span>
           )}
         </div>
 

@@ -1,5 +1,6 @@
 import { memo } from 'react';
 import { Link } from 'react-router-dom';
+import { formatProductPrice } from '../../utils/currency';
 import type { CartItem } from '../../types';
 
 interface CartItemCardProps {
@@ -10,6 +11,8 @@ interface CartItemCardProps {
 
 const CartItemCard = memo(function CartItemCard({ item, onUpdateQuantity, onRemove }: CartItemCardProps) {
   const { product, quantity } = item;
+  const lineTotal = formatProductPrice(product.price * quantity, product);
+
   return (
     <article className="cart-item-card">
       <div className="cart-item-image-wrap">
@@ -22,7 +25,7 @@ const CartItemCard = memo(function CartItemCard({ item, onUpdateQuantity, onRemo
             <h3>{product.name}</h3>
           </Link>
           <div className="cart-item-meta">
-            <span className="cart-item-price">₹{(product.price * quantity).toFixed(2)}</span>
+            <span className="cart-item-price">{lineTotal}</span>
             <span className="cart-item-qty-label">NET QUANTITY (N-{quantity})</span>
           </div>
         </div>
@@ -41,7 +44,7 @@ const CartItemCard = memo(function CartItemCard({ item, onUpdateQuantity, onRemo
       </div>
 
       <div className="cart-item-total">
-        <span>₹{(product.price * quantity).toFixed(2)}</span>
+        <span>{lineTotal}</span>
       </div>
     </article>
   );
