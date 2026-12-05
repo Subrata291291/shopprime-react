@@ -7691,3 +7691,42 @@ PRODUCTS LIST VIEW
 
 
 
+/* Cart frequently-bought-together carousel */
+.cart-recommend-section { max-width: 100%; overflow: visible; }
+.cart-recommend-shell {
+  position: relative;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 1rem;
+  width: 100%;
+  max-width: 100%;
+}
+.cart-recommend-swiper { width: 100%; max-width: 100%; min-width: 0; overflow: hidden; }
+.cart-recommend-swiper .swiper-wrapper { align-items: stretch; }
+.cart-recommend-swiper .swiper-slide { height: auto; display: flex; box-sizing: border-box; }
+.cart-recommend-swiper .swiper-slide > .product-card { width: 100%; height: 100%; }
+.cart-recommend-nav {
+  width: 4.2rem; height: 4.2rem; border-radius: 999px; border: 1px solid rgba(255,255,255,0.14);
+  background: #1a1a1a; color: #fff; display: inline-flex; align-items: center; justify-content: center;
+  cursor: pointer; flex: 0 0 auto; z-index: 2; box-shadow: 0 6px 16px rgba(0,0,0,0.25);
+}
+.cart-recommend-nav:hover { background: #232323; border-color: rgba(77,127,255,0.45); }
+.cart-recommend-nav:focus-visible { outline: 2px solid rgba(77,127,255,0.8); outline-offset: 2px; }
+.cart-recommend-nav.swiper-button-disabled,
+.cart-recommend-nav.swiper-button-lock { opacity: 0.35; cursor: default; pointer-events: none; }
+.cart-recommend-nav.swiper-button-lock { display: none; }
+
+@media (max-width: 767px) {
+  .cart-recommend-shell { grid-template-columns: 1fr; gap: 0; }
+  .cart-recommend-nav {
+    position: absolute; top: 38%; transform: translateY(-50%);
+    width: 3.8rem; height: 3.8rem;
+  }
+  .cart-recommend-prev { left: 0.4rem; }
+  .cart-recommend-next { right: 0.4rem; }
+  .cart-recommend-swiper { padding: 0 0.4rem; }
+}
+@media (max-width: 390px) {
+  .cart-recommend-nav { width: 3.4rem; height: 3.4rem; }
+}

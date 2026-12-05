@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react';
+﻿import { useState, useEffect, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import { useCart } from '../../context/CartContext';
 import { api } from '../../services/api';
@@ -16,7 +16,7 @@ export default function Cart() {
 
   useEffect(() => {
     api.getProducts({ sortBy: 'popular' }).then((products: any) => {
-      setRecommended(products.slice(0, 5));
+      setRecommended(products.slice(0, 8));
     }).catch(() => {});
   }, []);
 
@@ -25,23 +25,29 @@ export default function Cart() {
     recommendSwiper.current?.destroy(true, true);
     recommendSwiper.current = null;
 
-    if (!recommendRef.current) return;
+    if (!recommendRef.current || recommended.length === 0) return;
 
     const timer = setTimeout(() => {
       const sw = new Swiper(recommendRef.current!, {
-        spaceBetween: 15,
+        spaceBetween: 16,
+        slidesPerView: 1.15,
+        watchOverflow: true,
+        grabCursor: true,
+        keyboard: { enabled: true },
         navigation: {
-          nextEl: '.cart-recommend-swiper .swiper-button-next',
-          prevEl: '.cart-recommend-swiper .swiper-button-prev',
+          nextEl: recommendRef.current?.querySelector('.cart-recommend-next') as HTMLElement,
+          prevEl: recommendRef.current?.querySelector('.cart-recommend-prev') as HTMLElement,
         },
         observer: true,
         observeParents: true,
         observeSlideChildren: true,
         breakpoints: {
-          0: { slidesPerView: 1.5 },
-          576: { slidesPerView: 2 },
-          768: { slidesPerView: 3 },
-          1024: { slidesPerView: 4.1 },
+          0: { slidesPerView: 1.1, spaceBetween: 12 },
+          420: { slidesPerView: 1.4, spaceBetween: 12 },
+          640: { slidesPerView: 2, spaceBetween: 14 },
+          768: { slidesPerView: 2.5, spaceBetween: 16 },
+          1024: { slidesPerView: 3, spaceBetween: 16 },
+          1280: { slidesPerView: 4, spaceBetween: 16 },
         },
       });
       recommendSwiper.current = sw;
@@ -143,23 +149,29 @@ export default function Cart() {
         </aside>
       </section>
 
-      <section className="content-section m-50">
+      <section className="content-section m-50 cart-recommend-section">
         <div className="section-head">
           <div>
             <h2>Frequently Bought Together</h2>
           </div>
         </div>
 
-        <div className="swiper cart-recommend-swiper" ref={recommendRef}>
-          <div className="swiper-wrapper">
-            {recommended.map((rec) => (
-              <div key={rec.id} className="swiper-slide">
-                <ProductCard product={rec} />
-              </div>
-            ))}
+        <div className="cart-recommend-shell">
+          <button className="cart-recommend-nav cart-recommend-prev" type="button" aria-label="Previous products">
+            <i className="bi bi-chevron-left" aria-hidden="true"></i>
+          </button>
+          <div className="swiper cart-recommend-swiper" ref={recommendRef}>
+            <div className="swiper-wrapper">
+              {recommended.map((rec) => (
+                <div key={rec.id} className="swiper-slide">
+                  <ProductCard product={rec} />
+                </div>
+              ))}
+            </div>
           </div>
-          <div className="swiper-button-prev" />
-          <div className="swiper-button-next" />
+          <button className="cart-recommend-nav cart-recommend-next" type="button" aria-label="Next products">
+            <i className="bi bi-chevron-right" aria-hidden="true"></i>
+          </button>
         </div>
       </section>
     </div>
