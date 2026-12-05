@@ -388,6 +388,8 @@ export default function Checkout() {
       const estDeliveryDate = new Date(Date.now() + 4 * 24 * 60 * 60 * 1000).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
       const orderData = {
         id: result.id,
+        orderNumber: String(result.paymentOrderId || result.id || '').replace(/^#/, ''),
+        guestOrderToken: result.guestOrderToken || '',
         date: orderDate,
         estimatedDelivery: estDeliveryDate,
         status: 'Ordered' as const,

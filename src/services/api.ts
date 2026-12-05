@@ -60,6 +60,11 @@ export const api = {
     return wpService.getCurrentUser();
   },
 
+  logout: async (): Promise<void> => {
+    if (isMockMode()) return delay(undefined);
+    await wpService.logout();
+  },
+
   // ─── Orders ─────────────────────────────────────────────────────────
   getOrders: async (): Promise<Order[]> => {
     if (isMockMode()) return delay(mockOrders);
@@ -71,6 +76,12 @@ export const api = {
     if (isMockMode()) return delay(mockOrders.find((o) => o.id === orderId));
     if (!isWpConfigured()) return undefined;
     return wpService.getOrder(orderId);
+  },
+
+  getGuestOrder: async (orderId: string, accessToken: string): Promise<Order | undefined> => {
+    if (isMockMode()) return delay(mockOrders.find((o) => o.id === orderId));
+    if (!isWpConfigured()) return undefined;
+    return wpService.getGuestOrder(orderId, accessToken);
   },
 
   createOrder: async (orderData: any) => {

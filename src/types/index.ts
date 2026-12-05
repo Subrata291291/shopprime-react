@@ -59,7 +59,7 @@ export interface Order {
 
 // ─── User ─────────────────────────────────────────────────────────────────────
 export interface User {
-  id: number;
+  id?: number;
   name: string;
   email: string;
   avatar?: string;

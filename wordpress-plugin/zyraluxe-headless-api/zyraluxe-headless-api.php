@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Zyra Luxe Headless API
  * Description: Headless authentication, customer data, WooCommerce checkout, and booking/order endpoints for the Zyra Luxe React storefront.
- * Version: 1.0.6
+ * Version: 1.0.7
  * Author: Zyra Luxe
  * Requires at least: 6.4
  * Requires PHP: 7.4
@@ -13,6 +13,10 @@ defined('ABSPATH') || exit;
 final class Zyra_Luxe_Headless_API {
     private const NAMESPACE = 'zyra/v1';
     private const TOKEN_META = '_zyra_headless_tokens';
+    private const TOKEN_TTL_SECONDS = 2592000; // 30 days
+    private const GUEST_ORDER_TOKEN_META = '_zyra_headless_guest_order_token_hash';
+    private const GUEST_ORDER_TOKEN_EXPIRES_META = '_zyra_headless_guest_order_token_expires';
+    private static array $guest_order_tokens = [];
 
     public static function boot(): void {
         add_action('init', [__CLASS__, 'handle_preflight'], 0);
@@ -107,6 +111,11 @@ final class Zyra_Luxe_Headless_API {
             'callback' => [__CLASS__, 'order'],
             'permission_callback' => [__CLASS__, 'require_user'],
         ]);
+        register_rest_route(self::NAMESPACE, '/orders/guest', [
+            'methods' => WP_REST_Server::CREATABLE,
+            'callback' => [__CLASS__, 'guest_order'],
+            'permission_callback' => '__return_true',
+        ]);
         register_rest_route(self::NAMESPACE, '/bookings', [
             'methods' => WP_REST_Server::CREATABLE,
             'callback' => [__CLASS__, 'create_booking'],
@@ -192,27 +201,127 @@ final class Zyra_Luxe_Headless_API {
         $header = $GLOBALS['wp']->query_vars['rest_route'] ?? '';
         unset($header);
         $authorization = isset($_SERVER['HTTP_AUTHORIZATION']) ? trim(wp_unslash($_SERVER['HTTP_AUTHORIZATION'])) : '';
+        if (!$authorization && isset($_SERVER['REDIRECT_HTTP_AUTHORIZATION'])) {
+            $authorization = trim(wp_unslash($_SERVER['REDIRECT_HTTP_AUTHORIZATION']));
+        }
         if (!$authorization && function_exists('getallheaders')) {
             $headers = getallheaders();
-            $authorization = isset($headers['Authorization']) ? trim($headers['Authorization']) : '';
+            foreach (['Authorization', 'authorization'] as $key) {
+                if (!empty($headers[$key])) {
+                    $authorization = trim((string) $headers[$key]);
+                    break;
+                }
+            }
         }
-        return preg_match('/^Bearer\s+(.+)$/i', $authorization, $matches) ? sanitize_text_field($matches[1]) : '';
+        return preg_match('/^Bearer\s+(.+)$/i', $authorization, $matches) ? trim((string) $matches[1]) : '';
+    }
+
+    private static function random_token(int $bytes = 32): string {
+        return rtrim(strtr(base64_encode(random_bytes($bytes)), '+/', '-_'), '=');
+    }
+
+    private static function token_signature(string $payload): string {
+        return hash_hmac('sha256', $payload, wp_salt('auth'));
     }
 
     private static function issue_token(int $user_id): string {
-        $token = wp_generate_password(64, false, false);
+        $expires = time() + self::TOKEN_TTL_SECONDS;
+        $random = self::random_token(32);
+        $payload = 'v2.' . $user_id . '.' . $expires . '.' . $random;
+        $signature = self::token_signature($payload);
+        $token = $payload . '.' . $signature;
+        $hash = hash('sha256', $token);
+
         $tokens = get_user_meta($user_id, self::TOKEN_META, true);
         $tokens = is_array($tokens) ? $tokens : [];
-        $tokens[hash('sha256', $token)] = time() + DAY_IN_SECONDS * 30;
+        // Keep revocation map bounded; prune expired entries.
+        foreach ($tokens as $stored_hash => $stored_expiry) {
+            if ((int) $stored_expiry < time()) unset($tokens[$stored_hash]);
+        }
+        $tokens[$hash] = $expires;
         update_user_meta($user_id, self::TOKEN_META, $tokens);
+
         return $token;
+    }
+
+    private static function revoke_token(string $token, ?int $user_id = null): void {
+        if ($token === '') return;
+        $hash = hash('sha256', $token);
+
+        $candidate_user_ids = [];
+        $parsed = self::parse_v2_token($token);
+        if ($parsed && $parsed['user_id'] > 0) {
+            $candidate_user_ids[] = $parsed['user_id'];
+        }
+        if ($user_id && $user_id > 0) {
+            $candidate_user_ids[] = $user_id;
+        }
+        $candidate_user_ids = array_values(array_unique(array_map('intval', $candidate_user_ids)));
+
+        // Fast path for v2 tokens (direct user lookup). Legacy fallback scans known token holders.
+        if (!$candidate_user_ids) {
+            $candidate_user_ids = array_map('intval', get_users([
+                'meta_key' => self::TOKEN_META,
+                'fields' => 'ID',
+                'number' => 200,
+            ]));
+        }
+
+        foreach ($candidate_user_ids as $candidate_user_id) {
+            $tokens = get_user_meta($candidate_user_id, self::TOKEN_META, true);
+            if (!is_array($tokens) || !isset($tokens[$hash])) continue;
+            unset($tokens[$hash]);
+            update_user_meta($candidate_user_id, self::TOKEN_META, $tokens);
+            return;
+        }
+    }
+
+    private static function parse_v2_token(string $token): ?array {
+        $parts = explode('.', $token);
+        if (count($parts) !== 5 || ($parts[0] ?? '') !== 'v2') return null;
+
+        $user_id = absint($parts[1] ?? 0);
+        $expires = absint($parts[2] ?? 0);
+        $random = (string) ($parts[3] ?? '');
+        $signature = (string) ($parts[4] ?? '');
+
+        if ($user_id <= 0 || $expires <= 0 || $random === '' || $signature === '') return null;
+        if (!preg_match('/^[A-Za-z0-9_-]+$/', $random) || !preg_match('/^[a-f0-9]{64}$/', $signature)) return null;
+
+        $payload = 'v2.' . $user_id . '.' . $expires . '.' . $random;
+        $expected = self::token_signature($payload);
+        if (!hash_equals($expected, $signature)) return null;
+        if ($expires < time()) return null;
+
+        return [
+            'user_id' => $user_id,
+            'expires' => $expires,
+            'hash' => hash('sha256', $token),
+        ];
     }
 
     private static function user_from_token(): ?WP_User {
         $token = self::token();
-        if (!$token) return null;
+        if ($token === '') return null;
+
+        $parsed = self::parse_v2_token($token);
+        if ($parsed) {
+            $user = get_user_by('id', (int) $parsed['user_id']);
+            if (!$user) return null;
+            $tokens = get_user_meta($user->ID, self::TOKEN_META, true);
+            $hash = (string) $parsed['hash'];
+            if (!is_array($tokens) || !isset($tokens[$hash])) return null;
+            if ((int) $tokens[$hash] < time()) {
+                unset($tokens[$hash]);
+                update_user_meta($user->ID, self::TOKEN_META, $tokens);
+                return null;
+            }
+            return $user;
+        }
+
+        // Backward compatibility for legacy opaque tokens.
         $hash = hash('sha256', $token);
-        foreach (get_users(['meta_key' => self::TOKEN_META, 'fields' => 'ID', 'number' => 100]) as $user_id) {
+        foreach (get_users(['meta_key' => self::TOKEN_META, 'fields' => 'ID', 'number' => 200]) as $user_id) {
             $tokens = get_user_meta((int) $user_id, self::TOKEN_META, true);
             if (!is_array($tokens) || !isset($tokens[$hash])) continue;
             if ((int) $tokens[$hash] < time()) {
@@ -281,14 +390,8 @@ final class Zyra_Luxe_Headless_API {
 
     public static function logout() {
         $user = self::user_from_token();
-        if ($user) {
-            $tokens = get_user_meta($user->ID, self::TOKEN_META, true);
-            $token = self::token();
-            if (is_array($tokens) && $token) {
-                unset($tokens[hash('sha256', $token)]);
-                update_user_meta($user->ID, self::TOKEN_META, $tokens);
-            }
-        }
+        $token = self::token();
+        self::revoke_token($token, $user ? (int) $user->ID : null);
         return ['success' => true];
     }
 
@@ -356,6 +459,13 @@ final class Zyra_Luxe_Headless_API {
 
         $billing = self::address((array) ($body['billing'] ?? $body['shipping'] ?? []));
         $shipping = self::address((array) ($body['shipping'] ?? []));
+        $auth_user = self::user_from_token();
+        if ($auth_user instanceof WP_User) {
+            $order->set_customer_id($auth_user->ID);
+            if (empty($billing['email'])) $billing['email'] = sanitize_email((string) $auth_user->user_email);
+            if (empty($billing['first_name'])) $billing['first_name'] = sanitize_text_field((string) get_user_meta($auth_user->ID, 'first_name', true));
+            if (empty($billing['last_name'])) $billing['last_name'] = sanitize_text_field((string) get_user_meta($auth_user->ID, 'last_name', true));
+        }
         $order->set_address($billing, 'billing');
         $order->set_address($shipping, 'shipping');
         $payment_method = sanitize_key((string) ($body['payment_method'] ?? 'razorpay'));
@@ -378,10 +488,15 @@ final class Zyra_Luxe_Headless_API {
         $order->add_item($shipping_item);
         $order->calculate_totals();
         $order->update_meta_data('_zyra_headless_source', 'react');
-        $order->update_meta_data('_zyra_headless_payment_token', wp_generate_password(48, false, false));
+        $order->update_meta_data('_zyra_headless_payment_token', self::random_token(32));
+        $guest_access_token = self::random_token(32);
+        $order->update_meta_data(self::GUEST_ORDER_TOKEN_META, hash('sha256', $guest_access_token));
+        $order->update_meta_data(self::GUEST_ORDER_TOKEN_EXPIRES_META, time() + (DAY_IN_SECONDS * 30));
         $storefront_url = self::storefront_url($body['storefront_url'] ?? '');
         if ($storefront_url) $order->update_meta_data('_zyra_headless_storefront_url', $storefront_url);
-        $order->add_order_note('Order created by the Zyra Luxe React storefront.');
+        $order->add_order_note($auth_user instanceof WP_User
+            ? 'Order created by the Zyra Luxe React storefront for authenticated customer ID ' . $auth_user->ID . '.'
+            : 'Order created by the Zyra Luxe React storefront (guest checkout).');
         if ($booking) {
             $booking_data = (array) ($body['booking'] ?? []);
             $order->update_meta_data('_zyra_booking', 'yes');
@@ -392,13 +507,14 @@ final class Zyra_Luxe_Headless_API {
         }
         $order->set_status('pending');
         $order->save();
+        self::$guest_order_tokens[$order->get_id()] = $guest_access_token;
         return $order;
     }
 
     public static function create_order(WP_REST_Request $request) {
         $order = self::make_order(self::body($request));
         if (is_wp_error($order)) return $order;
-        return new WP_REST_Response(self::order_response($order, true), 201);
+        return new WP_REST_Response(self::order_response($order, true, true), 201);
     }
 
     public static function create_booking(WP_REST_Request $request) {
@@ -407,7 +523,7 @@ final class Zyra_Luxe_Headless_API {
         return new WP_REST_Response(self::order_response($order), 201);
     }
 
-    private static function order_response(WC_Order $order, bool $include_payment_token = false): array {
+    private static function order_response(WC_Order $order, bool $include_payment_token = false, bool $include_guest_token = false): array {
         $line_items = [];
         foreach ($order->get_items() as $item) {
             $product = $item->get_product();
@@ -436,7 +552,13 @@ final class Zyra_Luxe_Headless_API {
             'currency' => $order->get_currency(),
             'payment_url' => $order->get_checkout_payment_url(),
         ];
-        if ($include_payment_token) $response['payment_token'] = $order->get_meta('_zyra_headless_payment_token');
+        if ($include_payment_token) $response['payment_token'] = (string) $order->get_meta('_zyra_headless_payment_token');
+        if ($include_guest_token) {
+            $guest_token = self::$guest_order_tokens[$order->get_id()] ?? '';
+            if ($guest_token !== '') {
+                $response['guest_order_token'] = $guest_token;
+            }
+        }
         return $response;
     }
 
@@ -528,6 +650,37 @@ final class Zyra_Luxe_Headless_API {
         $user = self::user_from_token();
         $order = wc_get_order(absint($request['id']));
         if (!$order || !self::order_belongs_to_user($order, $user)) return self::error('Order not found.', 404);
+        return self::order_response($order);
+    }
+
+    public static function guest_order(WP_REST_Request $request) {
+        $woocommerce_error = self::require_woocommerce();
+        if ($woocommerce_error) return $woocommerce_error;
+
+        $body = self::body($request);
+        $order_id = absint($body['order_id'] ?? $body['id'] ?? 0);
+        $access_token = trim((string) ($body['access_token'] ?? $body['guest_order_token'] ?? ''));
+
+        if ($order_id <= 0 || $access_token === '') {
+            return self::error('Order ID and access token are required.', 400);
+        }
+
+        $order = wc_get_order($order_id);
+        if (!$order || $order->get_meta('_zyra_headless_source') !== 'react') {
+            return self::error('Order not found.', 404);
+        }
+
+        $stored_hash = (string) $order->get_meta(self::GUEST_ORDER_TOKEN_META);
+        $expires = absint($order->get_meta(self::GUEST_ORDER_TOKEN_EXPIRES_META));
+        if ($stored_hash === '' || $expires < time()) {
+            return self::error('Order access token is invalid or expired.', 403);
+        }
+
+        $candidate_hash = hash('sha256', $access_token);
+        if (!hash_equals($stored_hash, $candidate_hash)) {
+            return self::error('Order access token is invalid or expired.', 403);
+        }
+
         return self::order_response($order);
     }
 

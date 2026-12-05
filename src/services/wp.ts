@@ -1,5 +1,5 @@
 import axios from 'axios';
-import config, { isMockMode, isStoreConfigured, isWpConfigured } from '../config';
+import config, { clearAuthToken, isMockMode, isStoreConfigured, isWpConfigured, setAuthToken } from '../config';
 import type { Product, ShopFilters } from '../types';
 import { mockUser, mockOrders, mockWishlist, mockAddresses, mockPayments } from '../data/mock';
 
@@ -32,15 +32,20 @@ headlessApi.interceptors.request.use((req) => {
   return req;
 });
 
-wpApi.interceptors.response.use(
-  (res) => res,
-  (err) => {
-    if (import.meta.env.DEV && isWpConfigured()) {
-      console.warn('[WP API]', err.response?.status, err.config?.url);
-    }
-    return Promise.reject(err);
+const handleAuthError = (err: any) => {
+  const status = err?.response?.status;
+  if (status === 401) {
+    clearAuthToken();
+    window.dispatchEvent(new CustomEvent('shopprime:auth-expired'));
   }
-);
+  if (import.meta.env.DEV && isWpConfigured()) {
+    console.warn('[WP API]', status, err?.config?.url);
+  }
+  return Promise.reject(err);
+};
+
+wpApi.interceptors.response.use((res) => res, handleAuthError);
+headlessApi.interceptors.response.use((res) => res, handleAuthError);
 
 export function wpProductToProduct(wp: any): Product {
   const isStoreProduct = Boolean(wp.prices);
@@ -419,6 +424,7 @@ export const wpService = {
       paymentOrderId: data.id,
       paymentToken: data.payment_token || '',
       paymentUrl: data.payment_url || '',
+      guestOrderToken: data.guest_order_token || '',
       ...orderData,
     };
   },
@@ -451,7 +457,7 @@ export const wpService = {
       throw new Error('Zyraluxe authentication API is not configured.');
     }
     const { data } = await headlessApi.post('/auth/register', { username, email, password });
-    config.jwtToken = data.token || '';
+    setAuthToken(data.token || '');
     return data;
   },
 
@@ -463,8 +469,24 @@ export const wpService = {
       throw new Error('Zyraluxe authentication API is not configured.');
     }
     const { data } = await headlessApi.post('/auth/login', { username, password });
-    config.jwtToken = data.token || '';
+    setAuthToken(data.token || '');
     return data;
+  },
+
+  async logout(): Promise<void> {
+    if (isMockMode()) {
+      clearAuthToken();
+      return;
+    }
+    if (!isWpConfigured()) {
+      clearAuthToken();
+      return;
+    }
+    try {
+      await headlessApi.post('/auth/logout');
+    } finally {
+      clearAuthToken();
+    }
   },
 
   async getCurrentUser(): Promise<any> {
@@ -476,6 +498,18 @@ export const wpService = {
     }
     const { data } = await headlessApi.get('/auth/me');
     return data.user;
+  },
+
+  async getGuestOrder(orderId: string, accessToken: string): Promise<any> {
+    if (isMockMode()) return null;
+    if (!isWpConfigured()) return null;
+    const id = Number(String(orderId).replace(/[^0-9]/g, ''));
+    if (!Number.isFinite(id) || id <= 0 || !accessToken) return null;
+    const { data } = await headlessApi.post('/orders/guest', {
+      order_id: id,
+      access_token: accessToken,
+    });
+    return data;
   },
 
   // ─── Customer Data ──────────────────────────────────────────────────

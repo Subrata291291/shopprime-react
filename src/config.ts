@@ -3,9 +3,21 @@ const isPlaceholderValue = (value: string): boolean => {
   return !normalized || normalized.includes('dummy') || normalized.includes('example') || normalized.includes('your_') || normalized.includes('changeme');
 };
 
+const TOKEN_KEY = 'shopprime_token';
+
 const config = {
   wpUrl: (import.meta.env.VITE_WP_URL || 'https://zyraluxe.in').replace(/\/$/, ''),
-  jwtToken: localStorage.getItem('shopprime_token') || '',
+  jwtToken: localStorage.getItem(TOKEN_KEY) || '',
+};
+
+export const setAuthToken = (token: string): void => {
+  config.jwtToken = token;
+  if (token) localStorage.setItem(TOKEN_KEY, token);
+  else localStorage.removeItem(TOKEN_KEY);
+};
+
+export const clearAuthToken = (): void => {
+  setAuthToken('');
 };
 
 /**

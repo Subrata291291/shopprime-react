@@ -1,6 +1,7 @@
-import React, { createContext, useContext, useState, useCallback } from 'react';
+import React, { createContext, useContext, useState, useCallback, useEffect } from 'react';
 import { toast } from 'react-toastify';
 import { api } from '../services/api';
+import { clearAuthToken, setAuthToken } from '../config';
 import type { User } from '../types';
 
 interface AuthContextValue {
@@ -15,7 +16,6 @@ interface AuthContextValue {
 const AuthContext = createContext<AuthContextValue | null>(null);
 
 const USER_KEY = 'shopprime_user';
-const TOKEN_KEY = 'shopprime_token';
 
 function errorMessage(error: unknown, fallback: string): string {
   const responseMessage = (error as { response?: { data?: { message?: string } } })?.response?.data?.message;
@@ -33,13 +33,50 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   });
   const [loading, setLoading] = useState(false);
 
+  const clearSession = useCallback(() => {
+    clearAuthToken();
+    localStorage.removeItem(USER_KEY);
+    setUser(null);
+  }, []);
+
+  useEffect(() => {
+    const token = localStorage.getItem('shopprime_token');
+    if (!token) return;
+
+    let cancelled = false;
+    void api.getUser()
+      .then((freshUser) => {
+        if (cancelled || !freshUser) return;
+        localStorage.setItem(USER_KEY, JSON.stringify(freshUser));
+        setUser(freshUser);
+      })
+      .catch((error: unknown) => {
+        if (cancelled) return;
+        const status = (error as { response?: { status?: number } })?.response?.status;
+        // Only clear session on confirmed auth failures. Transient network/server errors keep local session.
+        if (status === 401) {
+          clearSession();
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [clearSession]);
+
+  useEffect(() => {
+    const onExpired = () => clearSession();
+    window.addEventListener('shopprime:auth-expired', onExpired as EventListener);
+    return () => window.removeEventListener('shopprime:auth-expired', onExpired as EventListener);
+  }, [clearSession]);
+
   const login = useCallback(async (username: string, password: string) => {
     setLoading(true);
     try {
       const result = await api.login(username, password);
       if (result) {
         localStorage.setItem(USER_KEY, JSON.stringify(result.user));
-        localStorage.setItem(TOKEN_KEY, result.token);
+        setAuthToken(result.token);
         setUser(result.user);
         toast.success('Logged in successfully');
         return true;
@@ -60,7 +97,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const result = await api.register(username, email, password);
       if (result) {
         localStorage.setItem(USER_KEY, JSON.stringify(result.user));
-        localStorage.setItem(TOKEN_KEY, result.token);
+        setAuthToken(result.token);
         setUser(result.user);
         toast.success('Account created successfully');
         return true;
@@ -76,10 +113,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const logout = useCallback(() => {
-    localStorage.removeItem(USER_KEY);
-    localStorage.removeItem(TOKEN_KEY);
-    setUser(null);
-  }, []);
+    void api.logout().catch(() => undefined);
+    clearSession();
+  }, [clearSession]);
 
   return (
     <AuthContext.Provider value={{ user, isLoggedIn: !!user, loading, login, register, logout }}>

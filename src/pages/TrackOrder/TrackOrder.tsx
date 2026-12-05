@@ -3,6 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { api } from '../../services/api';
 import { formatCurrency } from '../../utils/currency';
 import ActivityLogItem from '../../components/ui/ActivityLogItem';
+import { useAuth } from '../../context/AuthContext';
 import type { Order } from '../../services/api';
 
 
@@ -23,6 +24,7 @@ import './TrackOrder.css';
 export default function TrackOrder() {
   const [searchParams] = useSearchParams();
   const orderId = searchParams.get('order');
+  const { isLoggedIn } = useAuth();
   const [order, setOrder] = useState<Order | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -38,32 +40,49 @@ export default function TrackOrder() {
       }
     };
 
-    if (orderId) {
-      api.getOrder(orderId).then((data) => {
-        if (cancelled) return;
-        if (data) {
-          setOrder(data);
-        } else {
-          const stored = fallbackOrder();
-          if (stored && stored.id === orderId) setOrder(stored);
-        }
-        setLoading(false);
-      }).catch(() => {
-        if (cancelled) return;
-        const stored = fallbackOrder();
-        if (stored && stored.id === orderId) setOrder(stored);
-        setLoading(false);
-      });
-    } else {
+    const load = async () => {
       const stored = fallbackOrder();
-      if (stored) setOrder(stored);
-      setLoading(false);
-    }
+      if (!orderId) {
+        if (stored) setOrder(stored);
+        setLoading(false);
+        return;
+      }
 
+      try {
+        if (isLoggedIn) {
+          const data = await api.getOrder(orderId);
+          if (cancelled) return;
+          if (data) {
+            setOrder(data);
+            setLoading(false);
+            return;
+          }
+        }
+
+        const token = (stored as any)?.guestOrderToken;
+        if (stored && stored.id === orderId && token) {
+          const guest = await api.getGuestOrder(orderId, String(token));
+          if (cancelled) return;
+          if (guest) {
+            setOrder({ ...stored, ...guest });
+            setLoading(false);
+            return;
+          }
+        }
+
+        if (!cancelled && stored && stored.id === orderId) setOrder(stored);
+      } catch {
+        if (!cancelled && stored && stored.id === orderId) setOrder(stored);
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    };
+
+    void load();
     return () => {
       cancelled = true;
     };
-  }, [orderId]);
+  }, [orderId, isLoggedIn]);
 
   if (loading) {
     return (
