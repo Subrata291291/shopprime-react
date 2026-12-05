@@ -7,6 +7,7 @@ import { useWishlist } from '../../context/WishlistContext';
 import StatCard from '../../components/ui/StatCard';
 import ProductCard from '../../components/product/ProductCard';
 import { formatCurrency } from '../../utils/currency';
+import { buildAddressPayload, validateAddressForm } from '../../utils/address';
 import type { User as ApiUser, Order, WishlistItem, Address, Payment } from '../../services/api';
 
 type AddressForm = {
@@ -43,6 +44,9 @@ export default function Account() {
   const [showOrderDetail, setShowOrderDetail] = useState(false);
   const [orderPage, setOrderPage] = useState(1);
   const [showAddressModal, setShowAddressModal] = useState(false);
+  const [editingAddressId, setEditingAddressId] = useState<string | number | null>(null);
+  const [addressSaving, setAddressSaving] = useState(false);
+  const [addressStatus, setAddressStatus] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
   const [addressForm, setAddressForm] = useState<AddressForm>({
     name: '',
     phone: '',
@@ -134,6 +138,8 @@ export default function Account() {
 
   const closeAddressModal = useCallback(() => {
     setShowAddressModal(false);
+    setEditingAddressId(null);
+    setAddressStatus(null);
     setAddressForm({
       name: '',
       phone: '',
@@ -147,7 +153,25 @@ export default function Account() {
     });
   }, []);
 
-  const openAddressModal = useCallback(() => {
+  const openAddressModal = useCallback((address?: any) => {
+    setAddressStatus(null);
+    if (address) {
+      setEditingAddressId(address.id ?? null);
+      setAddressForm({
+        name: address.name || '',
+        phone: address.phone || '',
+        pincode: address.postcode || '',
+        locality: address.address_2 || '',
+        street: address.address_1 || address.line1 || '',
+        city: address.city || '',
+        state: address.state || '',
+        type: (address.label === 'Office' ? 'WORK/OFFICE' : 'HOME'),
+        isDefault: !!(address.is_default_shipping || address.is_default_billing || (address.tags || []).includes('Default')),
+      });
+    } else {
+      setEditingAddressId(null);
+      setAddressForm({ name: '', phone: '', pincode: '', locality: '', street: '', city: '', state: '', type: 'HOME', isDefault: false });
+    }
     setShowAddressModal(true);
   }, []);
 
@@ -155,49 +179,61 @@ export default function Account() {
     setAddressForm(prev => ({ ...prev, [field]: value }));
   }, []);
 
-  const resolveCountry = useCallback((state: string) => {
-    const usStates = ['California', 'New York', 'Texas'];
-    return usStates.includes(state) ? 'United States' : 'India';
-  }, []);
-
   const handleSaveAddress = useCallback(async () => {
-    if (!addressForm.name.trim() || !addressForm.phone.trim() || !addressForm.street.trim() || !addressForm.city.trim() || !addressForm.state.trim() || !addressForm.pincode.trim()) {
-      window.alert('Please complete all required address fields.');
+    const validationError = validateAddressForm(addressForm);
+    if (validationError) {
+      setAddressStatus({ type: 'error', message: validationError });
       return;
     }
 
-    const payload = {
-      name: addressForm.name.trim(),
-      phone: addressForm.phone.trim(),
-      email: user?.email || '',
-      address_1: addressForm.street.trim(),
-      address_2: addressForm.locality.trim(),
-      city: addressForm.city.trim(),
-      state: addressForm.state.trim(),
-      postcode: addressForm.pincode.trim(),
-      country: resolveCountry(addressForm.state),
-      label: addressForm.type === 'HOME' ? 'Home' : 'Office',
-      is_default_shipping: addressForm.isDefault,
-      is_default_billing: addressForm.isDefault,
-    };
+    const payload = buildAddressPayload(addressForm, user?.email || '');
 
+    setAddressSaving(true);
+    setAddressStatus(null);
     try {
-      const next = await api.createAddress(payload);
+      const next = editingAddressId
+        ? await api.updateAddress(editingAddressId, payload)
+        : await api.createAddress(payload);
       setAddresses(next as any);
+      setAddressStatus({ type: 'success', message: editingAddressId ? 'Address updated.' : 'Address added.' });
       closeAddressModal();
     } catch (e: any) {
-      window.alert(e?.response?.data?.message || e?.message || 'Could not save address.');
+      setAddressStatus({ type: 'error', message: e?.response?.data?.message || e?.message || 'Could not save address.' });
+    } finally {
+      setAddressSaving(false);
     }
-  }, [addressForm, closeAddressModal, resolveCountry, user?.email]);
+  }, [addressForm, closeAddressModal, user?.email, editingAddressId]);
 
   const handleRemoveAddress = useCallback(async (id: string | number) => {
-    try {
-      const next = await api.deleteAddress(id);
-      setAddresses(next as any);
-    } catch (e: any) {
-      window.alert(e?.response?.data?.message || e?.message || 'Could not delete address.');
+    const target = addresses.find((a: any) => String(a.id) === String(id));
+    const isDefault = !!(target && ((target.tags || []).includes('Default') || target.is_default_shipping || target.is_default_billing));
+    const others = addresses.filter((a: any) => String(a.id) !== String(id));
+    let replacementId: string | number | undefined;
+
+    if (isDefault && others.length > 1) {
+      const options = others.map((a: any, i: number) => `${i + 1}. ${a.name} - ${a.line1}`).join('\n');
+      const answer = window.prompt(`This is a default address. Enter the number of the replacement default address:\n${options}`);
+      if (!answer) return;
+      const idx = Number(answer) - 1;
+      if (!Number.isInteger(idx) || idx < 0 || idx >= others.length) {
+        window.alert('Invalid replacement selection.');
+        return;
+      }
+      replacementId = others[idx].id as any;
+    } else if (!window.confirm('Remove this address?')) {
+      return;
     }
-  }, []);
+
+    try {
+      const next = await api.deleteAddress(id, replacementId);
+      setAddresses(next as any);
+      setAddressStatus({ type: 'success', message: 'Address removed.' });
+    } catch (e: any) {
+      const message = e?.response?.data?.message || e?.message || 'Could not delete address.';
+      setAddressStatus({ type: 'error', message });
+      window.alert(message);
+    }
+  }, [addresses]);
 
   const handleSetDefaultAddress = useCallback(async (id: string | number) => {
     try {
@@ -577,7 +613,10 @@ export default function Account() {
                       <div className="db-addr-name">{addr.name}</div>
                       <div className="db-addr-text">{addr.line1}<br />{addr.line2}<br />{addr.country}</div>
                       <div className="db-addr-phone"><i className="bi bi-telephone" /> {addr.phone}</div>
-                      <button className="db-btn-outline" style={{ marginTop: '0.75rem' }} onClick={() => void handleSetDefaultAddress(addr.id as any)}>Set default</button>
+                      <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.75rem', flexWrap: 'wrap' }}>
+                        <button className="db-btn-outline" onClick={() => openAddressModal(addr)}>Edit</button>
+                        <button className="db-btn-outline" onClick={() => void handleSetDefaultAddress(addr.id as any)}>Set default</button>
+                      </div>
                     </div>
                   ))}
                   <div className="db-add-addr-card" onClick={openAddressModal}><i className="bi bi-geo-alt" /><span>Add another address</span></div>
@@ -784,11 +823,16 @@ export default function Account() {
           <div className="modal-dialog modal-dialog-centered modal-lg" onClick={e => e.stopPropagation()}>
             <div className="modal-content address-modal-content">
               <div className="modal-header address-modal-header">
-                <h5 className="modal-title address-modal-title" id="addAddressModalLabel">Add New Address</h5>
+                <h5 className="modal-title address-modal-title" id="addAddressModalLabel">{editingAddressId ? 'Edit Address' : 'Add New Address'}</h5>
                 <button type="button" className="btn-close btn-close-white" aria-label="Close" onClick={closeAddressModal}></button>
               </div>
               <div className="modal-body address-modal-body">
-                <form id="addAddressForm" noValidate onSubmit={e => { e.preventDefault(); handleSaveAddress(); }}>
+                {addressStatus && (
+                  <div className={`alert ${addressStatus.type === 'error' ? 'alert-danger' : 'alert-success'}`} role="status" style={{ marginBottom: '1rem' }}>
+                    {addressStatus.message}
+                  </div>
+                )}
+                <form id="addAddressForm" noValidate onSubmit={e => { e.preventDefault(); void handleSaveAddress(); }}>
                   <div className="row g-3 mb-3">
                     <div className="col-md-6">
                       <label className="addr-label">FULL NAME</label>
@@ -857,8 +901,10 @@ export default function Account() {
                 </form>
               </div>
               <div className="modal-footer address-modal-footer">
-                <button type="button" className="btn addr-cancel-btn" onClick={closeAddressModal}>Cancel</button>
-                <button type="button" className="btn addr-save-btn" onClick={handleSaveAddress}>Save Address</button>
+                <button type="button" className="btn addr-cancel-btn" onClick={closeAddressModal} disabled={addressSaving}>Cancel</button>
+                <button type="button" className="btn addr-save-btn" onClick={() => void handleSaveAddress()} disabled={addressSaving}>
+                  {addressSaving ? 'Saving...' : (editingAddressId ? 'Update Address' : 'Save Address')}
+                </button>
               </div>
             </div>
           </div>
