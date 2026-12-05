@@ -2,7 +2,14 @@
 
 This plugin provides the API used by the React storefront.
 
-React-created orders appear in **WooCommerce > Orders** with normal WooCommerce line items, customer billing/shipping details, order notes, and a Zyra Luxe React order panel. Existing orders are unchanged; install plugin version `1.0.5` before testing a new checkout. Headless orders remain payable without a WordPress browser session and are securely returned to the matching account by billing email. The selected carrier is saved as a WooCommerce shipping line, and the payment method is saved as Razorpay. This version also handles authenticated CORS preflight requests.
+React-created orders appear in **WooCommerce > Orders** with normal WooCommerce line items, customer billing/shipping details, order notes, and a Zyra Luxe React order panel. Existing orders are unchanged. Headless orders remain payable without a WordPress browser session and are securely returned to the matching account by billing email. The selected carrier is saved as a WooCommerce shipping line, and the payment method is saved as Razorpay. This version also handles authenticated CORS preflight requests.
+
+## Phase 0.5 security notes
+
+- Auth tokens are signed, expiring, and server-revocable (legacy tokens remain valid during transition).
+- React-created authenticated orders are associated with the logged-in WordPress/WooCommerce customer ID.
+- Guest order lookup requires both order ID and a secure access token (hashed server-side).
+- Razorpay webhooks are verified using the raw request body and webhook secret; verification/webhook processing is idempotent and never downgrades paid orders.
 
 ## Install
 
@@ -33,6 +40,10 @@ Base URL: `https://zyraluxe.in/wp-json/zyra/v1`
 - `POST /orders`: creates a pending WooCommerce order
 - `GET /orders`: returns only the authenticated customer's orders
 - `GET /orders/{id}`: returns an authenticated customer's order
+- `POST /orders/guest`: returns a guest order only when `{ order_id, access_token }` are valid
+- `POST /payments/razorpay/order`: creates/reuses a Razorpay order for a pending WooCommerce order
+- `POST /payments/razorpay/verify`: verifies Razorpay signature (idempotent)
+- `POST /payments/razorpay/webhook`: verifies Razorpay webhook signature and reconciles payment state (idempotent)
 - `POST /bookings`: creates a pending WooCommerce order and stores booking fields
 - `GET /customer/address`: bearer token required
 - `PUT /customer/address`: `{ billing, shipping }`, bearer token required
@@ -95,3 +106,9 @@ Bookings are represented as WooCommerce orders with `_zyra_booking_*` metadata. 
 ## Payment
 
 The plugin creates orders with `pending` status. Connect a real WooCommerce payment gateway before treating an order as paid. Do not send card numbers or CVV values to this API or store them in WordPress.
+
+Razorpay keys are read from WooCommerce Razorpay settings server-side. Webhook signature validation uses the Razorpay webhook secret from WooCommerce Razorpay settings (`webhook_secret`) or the `zyra_headless_razorpay_webhook_secret` filter. Configure the webhook endpoint to:
+
+`https://<your-site>/wp-json/zyra/v1/payments/razorpay/webhook`
+
+Use Razorpay test mode for staging. Do not store live secrets in the frontend.

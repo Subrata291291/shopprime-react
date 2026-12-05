@@ -32,14 +32,24 @@ headlessApi.interceptors.request.use((req) => {
   return req;
 });
 
-const handleAuthError = (err: any) => {
+export const isConfirmedAuthFailure = (err: any): boolean => {
   const status = err?.response?.status;
-  if (status === 401) {
+  if (status !== 401) return false;
+  const code = String(err?.response?.data?.code || '');
+  const url = String(err?.config?.url || '');
+  // Only treat explicit session/auth failures as session-invalidating.
+  return code === 'zyra_auth_required'
+    || url.includes('/auth/me')
+    || url.includes('/auth/logout');
+};
+
+const handleAuthError = (err: any) => {
+  if (isConfirmedAuthFailure(err)) {
     clearAuthToken();
     window.dispatchEvent(new CustomEvent('shopprime:auth-expired'));
   }
   if (import.meta.env.DEV && isWpConfigured()) {
-    console.warn('[WP API]', status, err?.config?.url);
+    console.warn('[WP API]', err?.response?.status, err?.config?.url);
   }
   return Promise.reject(err);
 };

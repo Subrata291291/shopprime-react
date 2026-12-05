@@ -106,6 +106,11 @@ final class Zyra_Luxe_Headless_API {
             'callback' => [__CLASS__, 'verify_razorpay_payment'],
             'permission_callback' => '__return_true',
         ]);
+        register_rest_route(self::NAMESPACE, '/payments/razorpay/webhook', [
+            'methods' => WP_REST_Server::CREATABLE,
+            'callback' => [__CLASS__, 'razorpay_webhook'],
+            'permission_callback' => '__return_true',
+        ]);
         register_rest_route(self::NAMESPACE, '/orders/(?P<id>\d+)', [
             'methods' => WP_REST_Server::READABLE,
             'callback' => [__CLASS__, 'order'],
@@ -188,8 +193,8 @@ final class Zyra_Luxe_Headless_API {
         return array_values(array_unique($hosts));
     }
 
-    private static function error(string $message, int $status = 400): WP_Error {
-        return new WP_Error('zyra_api_error', $message, ['status' => $status]);
+    private static function error(string $message, int $status = 400, string $code = 'zyra_api_error'): WP_Error {
+        return new WP_Error($code, $message, ['status' => $status]);
     }
 
     private static function body(WP_REST_Request $request): array {
@@ -334,13 +339,13 @@ final class Zyra_Luxe_Headless_API {
         return null;
     }
 
-    public static function require_user(): bool {
+    public static function require_user() {
         $user = self::user_from_token();
         if ($user) {
             wp_set_current_user($user->ID);
             return true;
         }
-        return false;
+        return self::error('Authentication required.', 401, 'zyra_auth_required');
     }
 
     private static function user_response(WP_User $user, string $token = ''): array {
@@ -397,7 +402,7 @@ final class Zyra_Luxe_Headless_API {
 
     public static function me() {
         $user = self::user_from_token();
-        return $user ? self::user_response($user) : self::error('Authentication required.', 401);
+        return $user ? self::user_response($user) : self::error('Authentication required.', 401, 'zyra_auth_required');
     }
 
     public static function forgot_password(WP_REST_Request $request) {
@@ -581,6 +586,50 @@ final class Zyra_Luxe_Headless_API {
         return apply_filters('zyra_headless_razorpay_credentials', $credentials);
     }
 
+    private static function razorpay_webhook_secret(): string {
+        $settings = get_option('woocommerce_razorpay_settings', []);
+        $secret = '';
+        if (is_array($settings)) {
+            $secret = (string) ($settings['webhook_secret'] ?? $settings['razorpay_webhook_secret'] ?? '');
+        }
+        $secret = (string) apply_filters('zyra_headless_razorpay_webhook_secret', $secret);
+        return trim($secret);
+    }
+
+    private static function razorpay_amount_for_order(WC_Order $order): int {
+        return (int) round(((float) $order->get_total()) * 100);
+    }
+
+    private static function find_order_by_razorpay_order_id(string $razorpay_order_id): ?WC_Order {
+        if ($razorpay_order_id === '' || !function_exists('wc_get_orders')) return null;
+        $orders = wc_get_orders([
+            'limit' => 1,
+            'return' => 'objects',
+            'meta_key' => '_zyra_razorpay_order_id',
+            'meta_value' => $razorpay_order_id,
+        ]);
+        if (empty($orders) || !($orders[0] instanceof WC_Order)) return null;
+        return $orders[0];
+    }
+
+    private static function razorpay_event_already_processed(WC_Order $order, string $event_id): bool {
+        if ($event_id === '') return false;
+        $processed = $order->get_meta('_zyra_razorpay_processed_events');
+        return is_array($processed) && in_array($event_id, $processed, true);
+    }
+
+    private static function mark_razorpay_event_processed(WC_Order $order, string $event_id): void {
+        if ($event_id === '') return;
+        $processed = $order->get_meta('_zyra_razorpay_processed_events');
+        $processed = is_array($processed) ? array_values($processed) : [];
+        if (in_array($event_id, $processed, true)) return;
+        $processed[] = $event_id;
+        if (count($processed) > 50) {
+            $processed = array_slice($processed, -50);
+        }
+        $order->update_meta_data('_zyra_razorpay_processed_events', $processed);
+    }
+
     public static function create_razorpay_order(WP_REST_Request $request) {
         $payment_order = self::payment_order($request);
         if (is_wp_error($payment_order)) return $payment_order;
@@ -590,13 +639,39 @@ final class Zyra_Luxe_Headless_API {
         $key_secret = (string) ($credentials['key_secret'] ?? '');
         if (!$key_id || !$key_secret) return self::error('Razorpay credentials are not configured.', 503);
 
-        $amount = (int) round(((float) $order->get_total()) * 100);
+        if ($order->is_paid()) {
+            return self::error('Order is already paid.', 409);
+        }
+
+        $amount = self::razorpay_amount_for_order($order);
+        $currency = (string) $order->get_currency();
+        $existing_razorpay_order_id = (string) $order->get_meta('_zyra_razorpay_order_id');
+        $existing_amount = (int) $order->get_meta('_zyra_razorpay_order_amount');
+        $existing_currency = (string) $order->get_meta('_zyra_razorpay_order_currency');
+
+        // Idempotency: reuse existing Razorpay order for same unpaid WC order when amount/currency match.
+        if ($existing_razorpay_order_id !== '' && $existing_amount === $amount && $existing_currency === $currency) {
+            return [
+                'key' => $key_id,
+                'order_id' => $existing_razorpay_order_id,
+                'amount' => $amount,
+                'currency' => $currency,
+                'name' => get_bloginfo('name'),
+                'description' => 'Order #' . $order->get_order_number(),
+                'prefill' => [
+                    'name' => trim($order->get_billing_first_name() . ' ' . $order->get_billing_last_name()),
+                    'email' => $order->get_billing_email(),
+                    'contact' => $order->get_billing_phone(),
+                ],
+            ];
+        }
+
         $response = wp_remote_post('https://api.razorpay.com/v1/orders', [
             'timeout' => 30,
             'headers' => ['Authorization' => 'Basic ' . base64_encode($key_id . ':' . $key_secret)],
             'body' => [
                 'amount' => $amount,
-                'currency' => $order->get_currency(),
+                'currency' => $currency,
                 'receipt' => 'wc-' . $order->get_id(),
                 'notes[woocommerce_order_id]' => (string) $order->get_id(),
             ],
@@ -606,13 +681,16 @@ final class Zyra_Luxe_Headless_API {
         if (wp_remote_retrieve_response_code($response) >= 300 || empty($data['id'])) {
             return self::error((string) ($data['error']['description'] ?? 'Could not create the Razorpay order.'), 502);
         }
-        $order->update_meta_data('_zyra_razorpay_order_id', sanitize_text_field($data['id']));
+        $razorpay_order_id = sanitize_text_field((string) $data['id']);
+        $order->update_meta_data('_zyra_razorpay_order_id', $razorpay_order_id);
+        $order->update_meta_data('_zyra_razorpay_order_amount', (int) ($data['amount'] ?? $amount));
+        $order->update_meta_data('_zyra_razorpay_order_currency', sanitize_text_field((string) ($data['currency'] ?? $currency)));
         $order->save();
         return [
             'key' => $key_id,
-            'order_id' => $data['id'],
-            'amount' => (int) $data['amount'],
-            'currency' => $data['currency'],
+            'order_id' => $razorpay_order_id,
+            'amount' => (int) ($data['amount'] ?? $amount),
+            'currency' => (string) ($data['currency'] ?? $currency),
             'name' => get_bloginfo('name'),
             'description' => 'Order #' . $order->get_order_number(),
             'prefill' => [
@@ -632,17 +710,173 @@ final class Zyra_Luxe_Headless_API {
         $payment_id = sanitize_text_field((string) ($body['razorpay_payment_id'] ?? ''));
         $signature = sanitize_text_field((string) ($body['razorpay_signature'] ?? ''));
         $expected_order_id = (string) $order->get_meta('_zyra_razorpay_order_id');
-        $expected_signature = hash_hmac('sha256', $razorpay_order_id . '|' . $payment_id, (string) ($credentials['key_secret'] ?? ''));
-        if (!$payment_id || $razorpay_order_id !== $expected_order_id || !hash_equals($expected_signature, $signature)) {
+        $key_secret = (string) ($credentials['key_secret'] ?? '');
+
+        if ($razorpay_order_id === '' || $payment_id === '' || $signature === '' || $key_secret === '') {
             return self::error('Razorpay payment verification failed.', 400);
         }
-        if (!$order->is_paid()) $order->payment_complete($payment_id);
+        if ($expected_order_id === '' || !hash_equals($expected_order_id, $razorpay_order_id)) {
+            return self::error('Razorpay payment verification failed.', 400);
+        }
+
+        $expected_signature = hash_hmac('sha256', $razorpay_order_id . '|' . $payment_id, $key_secret);
+        if (!hash_equals($expected_signature, $signature)) {
+            return self::error('Razorpay payment verification failed.', 400);
+        }
+
+        $existing_payment_id = (string) $order->get_meta('_zyra_razorpay_payment_id');
+        if ($order->is_paid()) {
+            if ($existing_payment_id !== '' && !hash_equals($existing_payment_id, $payment_id)) {
+                return self::error('Order is already paid with a different payment.', 409);
+            }
+            $order->update_meta_data('_zyra_razorpay_payment_id', $payment_id);
+            $order->update_meta_data('_zyra_razorpay_payment_status', 'verified');
+            $order->save();
+            return ['success' => true, 'order_id' => $order->get_id(), 'status' => $order->get_status(), 'idempotent' => true];
+        }
+
+        if ($existing_payment_id !== '' && hash_equals($existing_payment_id, $payment_id)) {
+            return ['success' => true, 'order_id' => $order->get_id(), 'status' => $order->get_status(), 'idempotent' => true];
+        }
+
+        $order->update_meta_data('_zyra_razorpay_payment_id', $payment_id);
+        $order->update_meta_data('_zyra_razorpay_payment_status', 'verified');
+        $order->add_order_note('Razorpay payment verified by storefront. Payment ID: ' . $payment_id);
+        $order->payment_complete($payment_id);
+        $order->save();
+
         return ['success' => true, 'order_id' => $order->get_id(), 'status' => $order->get_status()];
+    }
+
+    public static function razorpay_webhook(WP_REST_Request $request) {
+        $secret = self::razorpay_webhook_secret();
+        if ($secret === '') {
+            return self::error('Razorpay webhook secret is not configured.', 503);
+        }
+
+        $signature = (string) $request->get_header('x-razorpay-signature');
+        $raw_body = (string) $request->get_body();
+        if ($signature === '' || $raw_body === '') {
+            return self::error('Invalid webhook request.', 400);
+        }
+
+        $expected = hash_hmac('sha256', $raw_body, $secret);
+        if (!hash_equals($expected, $signature)) {
+            return self::error('Invalid webhook signature.', 400);
+        }
+
+        $event = json_decode($raw_body, true);
+        if (!is_array($event)) {
+            return self::error('Invalid webhook payload.', 400);
+        }
+
+        $event_name = sanitize_text_field((string) ($event['event'] ?? ''));
+        $event_id = sanitize_text_field((string) ($event['id'] ?? $event['event_id'] ?? ''));
+        $payload = is_array($event['payload'] ?? null) ? $event['payload'] : [];
+
+        $payment_entity = $payload['payment']['entity'] ?? [];
+        $order_entity = $payload['order']['entity'] ?? [];
+        $payment_entity = is_array($payment_entity) ? $payment_entity : [];
+        $order_entity = is_array($order_entity) ? $order_entity : [];
+
+        $razorpay_order_id = sanitize_text_field((string) ($payment_entity['order_id'] ?? $order_entity['id'] ?? ''));
+        $payment_id = sanitize_text_field((string) ($payment_entity['id'] ?? ''));
+        $currency = sanitize_text_field((string) ($payment_entity['currency'] ?? $order_entity['currency'] ?? ''));
+        $amount = isset($payment_entity['amount']) ? (int) $payment_entity['amount'] : (isset($order_entity['amount_paid']) ? (int) $order_entity['amount_paid'] : 0);
+
+        if ($razorpay_order_id === '') {
+            return self::error('Webhook missing Razorpay order ID.', 400);
+        }
+
+        $order = self::find_order_by_razorpay_order_id($razorpay_order_id);
+        if (!$order) {
+            // Unknown order - acknowledge to avoid noisy retries, but do not mutate anything.
+            return ['success' => true, 'ignored' => true, 'reason' => 'order_not_found'];
+        }
+
+        if ($event_id !== '' && self::razorpay_event_already_processed($order, $event_id)) {
+            return ['success' => true, 'idempotent' => true, 'order_id' => $order->get_id()];
+        }
+
+        $expected_amount = self::razorpay_amount_for_order($order);
+        $expected_currency = (string) $order->get_currency();
+        if ($currency !== '' && !hash_equals(strtolower($expected_currency), strtolower($currency))) {
+            return self::error('Webhook currency mismatch.', 400);
+        }
+        if ($amount > 0 && $amount !== $expected_amount) {
+            return self::error('Webhook amount mismatch.', 400);
+        }
+        $stored_razorpay_order_id = (string) $order->get_meta('_zyra_razorpay_order_id');
+        if ($stored_razorpay_order_id !== '' && !hash_equals($stored_razorpay_order_id, $razorpay_order_id)) {
+            return self::error('Webhook order mismatch.', 400);
+        }
+
+        $existing_payment_id = (string) $order->get_meta('_zyra_razorpay_payment_id');
+        $successful_events = ['payment.captured', 'order.paid'];
+        $failed_events = ['payment.failed'];
+
+        if (in_array($event_name, $successful_events, true)) {
+            if ($payment_id === '' && $event_name === 'payment.captured') {
+                return self::error('Webhook missing payment ID.', 400);
+            }
+
+            if ($order->is_paid()) {
+                if ($payment_id !== '' && $existing_payment_id !== '' && !hash_equals($existing_payment_id, $payment_id)) {
+                    $order->add_order_note('Razorpay webhook reported a different payment ID for an already-paid order. Existing: ' . $existing_payment_id . ' New: ' . $payment_id);
+                    self::mark_razorpay_event_processed($order, $event_id);
+                    $order->save();
+                    return ['success' => true, 'idempotent' => true, 'order_id' => $order->get_id(), 'status' => $order->get_status()];
+                }
+                if ($payment_id !== '' && $existing_payment_id === '') {
+                    $order->update_meta_data('_zyra_razorpay_payment_id', $payment_id);
+                }
+                $order->update_meta_data('_zyra_razorpay_payment_status', 'captured');
+                self::mark_razorpay_event_processed($order, $event_id);
+                $order->save();
+                return ['success' => true, 'idempotent' => true, 'order_id' => $order->get_id(), 'status' => $order->get_status()];
+            }
+
+            if ($payment_id !== '') $order->update_meta_data('_zyra_razorpay_payment_id', $payment_id);
+            $order->update_meta_data('_zyra_razorpay_payment_status', 'captured');
+            $order->add_order_note('Razorpay webhook confirmed payment. Event: ' . $event_name . ($payment_id ? ' Payment ID: ' . $payment_id : ''));
+            self::mark_razorpay_event_processed($order, $event_id);
+            if ($payment_id) {
+                $order->payment_complete($payment_id);
+            } else {
+                $order->payment_complete();
+            }
+            $order->save();
+            return ['success' => true, 'order_id' => $order->get_id(), 'status' => $order->get_status()];
+        }
+
+        if (in_array($event_name, $failed_events, true)) {
+            if ($order->is_paid()) {
+                self::mark_razorpay_event_processed($order, $event_id);
+                $order->add_order_note('Razorpay failure webhook ignored because order is already paid. Payment ID: ' . $payment_id);
+                $order->save();
+                return ['success' => true, 'ignored' => true, 'reason' => 'already_paid'];
+            }
+
+            $order->update_meta_data('_zyra_razorpay_payment_status', 'failed');
+            if ($payment_id !== '') $order->update_meta_data('_zyra_razorpay_last_failed_payment_id', $payment_id);
+            $order->add_order_note('Razorpay payment failed. Payment ID: ' . $payment_id);
+            self::mark_razorpay_event_processed($order, $event_id);
+            $order->save();
+            return ['success' => true, 'order_id' => $order->get_id(), 'status' => $order->get_status()];
+        }
+
+        // Unknown/unhandled event: acknowledge after signature validation.
+        self::mark_razorpay_event_processed($order, $event_id);
+        $order->save();
+        return ['success' => true, 'ignored' => true, 'reason' => 'unhandled_event'];
     }
 
     public static function orders() {
         $user = self::user_from_token();
-        $orders = self::orders_for_user($user);
+        $orders = array_values(array_filter(
+            self::orders_for_user($user),
+            static fn(WC_Order $order): bool => self::order_belongs_to_user($order, $user)
+        ));
         return array_map([__CLASS__, 'order_response'], $orders);
     }
 
@@ -696,8 +930,14 @@ final class Zyra_Luxe_Headless_API {
     }
 
     private static function order_belongs_to_user(WC_Order $order, WP_User $user): bool {
-        return (int) $order->get_customer_id() === (int) $user->ID
-            || strtolower((string) $order->get_billing_email()) === strtolower((string) $user->user_email);
+        $customer_id = (int) $order->get_customer_id();
+        if ($customer_id > 0) {
+            return $customer_id === (int) $user->ID;
+        }
+
+        $order_email = strtolower(trim((string) $order->get_billing_email()));
+        $user_email = strtolower(trim((string) $user->user_email));
+        return $order_email !== '' && $user_email !== '' && hash_equals($user_email, $order_email);
     }
 
     public static function get_address() {
