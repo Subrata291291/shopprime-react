@@ -70,9 +70,6 @@ export default function Account() {
   const [addressStatus, setAddressStatus] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Address | null>(null);
   const [replacementDefaultId, setReplacementDefaultId] = useState<string>('');
-  const [settings, setSettings] = useState<Record<string, boolean>>(() => {
-    try { return JSON.parse(localStorage.getItem('shopprime_settings') || '{}'); } catch { return {}; }
-  });
   const [addressForm, setAddressForm] = useState<AddressForm>(EMPTY_ADDRESS);
   const ORDERS_PER_PAGE = 5;
   const RECENT_ORDERS_COUNT = 3;
@@ -128,14 +125,6 @@ export default function Account() {
     logout();
     navigate('/');
   }, [logout, navigate]);
-
-  const toggleSetting = useCallback((key: string) => {
-    setSettings(prev => {
-      const next = { ...prev, [key]: !prev[key] };
-      localStorage.setItem('shopprime_settings', JSON.stringify(next));
-      return next;
-    });
-  }, []);
 
   const closeAddressModal = useCallback(() => {
     setShowAddressModal(false);
@@ -339,77 +328,62 @@ export default function Account() {
                 <StatCard icon="bi-truck" iconColor="blue" label="Total Orders" value={ordersLoading ? '…' : orders.length} />
                 <StatCard icon="bi-heart-fill" iconColor="yellow" label="Wishlist Items" value={wishlistItems.length} />
               </div>
-              <div className="db-content-grid">
-                <div>
-                  <div className="db-card">
-                    <div className="db-card-header">
-                      <div className="db-card-title">Personal Information</div>
-                    </div>
-                    <div className="db-fields-grid">
-                      <div className="db-field">
-                        <label>Full Name</label>
-                        <div className="db-field-input"><span>{user.name || '—'}</span></div>
-                      </div>
-                      <div className="db-field">
-                        <label>Email Address</label>
-                        <div className="db-field-input"><span>{user.email || '—'}</span></div>
-                      </div>
-                      <div className="db-field">
-                        <label>Customer ID</label>
-                        <div className="db-field-input"><span>{user.id ?? '—'}</span></div>
-                      </div>
-                    </div>
-                    <p style={{ color: '#9aa8b8', marginTop: '1rem', marginBottom: 0, fontSize: '1.2rem' }}>
-                      Profile editing is unavailable because no profile-update API is connected.
-                    </p>
+              <div className="db-profile-stack">
+                <div className="db-card">
+                  <div className="db-card-header">
+                    <div className="db-card-title">Personal Information</div>
                   </div>
-
-                  <div className="db-card">
-                    <div className="db-card-header">
-                      <div className="db-card-title">Recent Orders</div>
-                      {orders.length > 0 && <button className="db-edit-all" onClick={() => switchTab('orders')} type="button">View All</button>}
+                  <div className="db-fields-grid">
+                    <div className="db-field">
+                      <label>Full Name</label>
+                      <div className="db-field-input"><span>{user.name || '—'}</span></div>
                     </div>
-                    {ordersLoading ? (
-                      <p style={{ color: '#9aa8b8', padding: '1rem' }}>Loading orders...</p>
-                    ) : ordersError ? (
-                      <div style={{ padding: '1rem' }}>
-                        <p style={{ color: '#f7c7c7', marginBottom: '0.75rem' }}>{ordersError}</p>
-                        <button className="db-btn-outline" type="button" onClick={() => void loadAccount()}>Retry</button>
-                      </div>
-                    ) : recentOrders.length > 0 ? (
-                      <table className="db-orders-table">
-                        <thead><tr><th>Order ID</th><th>Date</th><th>Status</th><th>Total</th><th></th></tr></thead>
-                        <tbody>
-                          {recentOrders.map(o => (
-                            <tr key={o.id}>
-                              <td>{o.id}</td>
-                              <td>{displayDate(o.date)}</td>
-                              <td><span className={`db-status-badge ${statusClass(o.status)}`}>{String(o.status || '').toLowerCase()}</span></td>
-                              <td>{orderTotal(o)}</td>
-                              <td>
-                                <button className="db-btn-track" onClick={() => navigate(`/track-order?order=${encodeURIComponent(String(o.id))}`)} type="button">View / Track</button>
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    ) : (
-                      <p style={{ color: '#9aa8b8', padding: '1rem' }}>No orders yet.</p>
-                    )}
+                    <div className="db-field">
+                      <label>Email Address</label>
+                      <div className="db-field-input"><span>{user.email || '—'}</span></div>
+                    </div>
+                    <div className="db-field">
+                      <label>Customer ID</label>
+                      <div className="db-field-input"><span>{user.id ?? '—'}</span></div>
+                    </div>
                   </div>
+                  <p style={{ color: '#9aa8b8', marginTop: '1rem', marginBottom: 0, fontSize: '1.2rem' }}>
+                    Profile editing is unavailable because no profile-update API is connected.
+                  </p>
                 </div>
 
-                <div>
-                  <div className="db-card">
-                    <div className="db-card-title" style={{ marginBottom: '1.4rem' }}>Security</div>
-                    <div className="db-security-item">
-                      <div className="db-security-left"><i className="bi bi-box-arrow-right"></i> Sign out of this account</div>
-                      <button className="db-btn-outline" type="button" onClick={handleLogout}>Logout</button>
-                    </div>
-                    <p style={{ color: '#9aa8b8', marginTop: '1rem', marginBottom: 0, fontSize: '1.2rem' }}>
-                      Password change and two-factor authentication are not available in this account API yet.
-                    </p>
+                <div className="db-card">
+                  <div className="db-card-header">
+                    <div className="db-card-title">Recent Orders</div>
+                    {orders.length > 0 && <button className="db-edit-all" onClick={() => switchTab('orders')} type="button">View All</button>}
                   </div>
+                  {ordersLoading ? (
+                    <p style={{ color: '#9aa8b8', padding: '1rem' }}>Loading orders...</p>
+                  ) : ordersError ? (
+                    <div style={{ padding: '1rem' }}>
+                      <p style={{ color: '#f7c7c7', marginBottom: '0.75rem' }}>{ordersError}</p>
+                      <button className="db-btn-outline" type="button" onClick={() => void loadAccount()}>Retry</button>
+                    </div>
+                  ) : recentOrders.length > 0 ? (
+                    <table className="db-orders-table">
+                      <thead><tr><th>Order ID</th><th>Date</th><th>Status</th><th>Total</th><th></th></tr></thead>
+                      <tbody>
+                        {recentOrders.map(o => (
+                          <tr key={o.id}>
+                            <td>{o.id}</td>
+                            <td>{displayDate(o.date)}</td>
+                            <td><span className={`db-status-badge ${statusClass(o.status)}`}>{String(o.status || '').toLowerCase()}</span></td>
+                            <td>{orderTotal(o)}</td>
+                            <td>
+                              <button className="db-btn-track" onClick={() => navigate(`/track-order?order=${encodeURIComponent(String(o.id))}`)} type="button">View / Track</button>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  ) : (
+                    <p style={{ color: '#9aa8b8', padding: '1rem' }}>No orders yet.</p>
+                  )}
                 </div>
               </div>
             </section>
@@ -575,27 +549,56 @@ export default function Account() {
             </section>
 
             <section className={`db-tab ${activeTab==='settings'?'active':''}`} id="tab-settings">
-              <div className="db-tab-heading"><h2>Settings</h2><p>Local preferences for this device</p></div>
+              <div className="db-tab-heading"><h2>Settings</h2><p>Account and application information</p></div>
               <div className="db-card">
                 <div className="db-card-heading db-card-heading-spaced">
-                  <div className="db-settings-group-title">Notifications (local)</div>
+                  <div className="db-settings-group-title">Account Information</div>
                 </div>
-                {[
-                  { key: 'email', label: 'Email Notifications', sub: 'Local preference only. No server notification settings are connected.' },
-                  { key: 'push', label: 'Push Notifications', sub: 'Local preference only. No push subscription is connected.' },
-                  { key: 'sms', label: 'SMS Notifications', sub: 'Local preference only. No SMS settings are connected.' },
-                ].map(item => (
-                  <div className="db-settings-row" key={item.key}>
-                    <div>
-                      <div className="db-settings-row-label">{item.label}</div>
-                      <div className="db-settings-row-sub">{item.sub}</div>
-                    </div>
-                    <label className="db-toggle"><input type="checkbox" checked={!!settings[item.key]} onChange={() => toggleSetting(item.key)} /><span className="db-toggle-slider" /></label>
-                  </div>
-                ))}
-                <p style={{ color: '#9aa8b8', marginTop: '1rem', marginBottom: 0, fontSize: '1.2rem' }}>
-                  Account deactivation is not available from this interface.
-                </p>
+                <div className="db-settings-row">
+                  <div><div className="db-settings-row-label">Customer name</div><div className="db-settings-row-sub">Signed-in account profile</div></div>
+                  <div style={{ color: '#e6e9ef', fontSize: '1.3rem' }}>{user.name || '—'}</div>
+                </div>
+                <div className="db-settings-row">
+                  <div><div className="db-settings-row-label">Email</div><div className="db-settings-row-sub">Used for account access and order updates</div></div>
+                  <div style={{ color: '#e6e9ef', fontSize: '1.3rem' }}>{user.email || '—'}</div>
+                </div>
+                <div className="db-settings-row">
+                  <div><div className="db-settings-row-label">Customer ID</div><div className="db-settings-row-sub">WordPress/WooCommerce customer identifier</div></div>
+                  <div style={{ color: '#e6e9ef', fontSize: '1.3rem' }}>{user.id ?? '—'}</div>
+                </div>
+                <div className="db-settings-row">
+                  <div><div className="db-settings-row-label">Login status</div><div className="db-settings-row-sub">Current storefront session</div></div>
+                  <div style={{ color: '#b7f0c2', fontSize: '1.3rem' }}>Signed in</div>
+                </div>
+
+                <div className="db-card-heading db-card-heading-offset">
+                  <div className="db-settings-group-title">Privacy &amp; Security</div>
+                </div>
+                <div className="db-settings-row">
+                  <div><div className="db-settings-row-label">Authentication</div><div className="db-settings-row-sub">Authentication is managed by the WordPress backend.</div></div>
+                </div>
+                <div className="db-settings-row">
+                  <div><div className="db-settings-row-label">Logout</div><div className="db-settings-row-sub">Logging out revokes the existing authentication token for this session.</div></div>
+                </div>
+                <div className="db-settings-row">
+                  <div><div className="db-settings-row-label">Password change / 2FA</div><div className="db-settings-row-sub">Password change and two-factor authentication are currently unavailable.</div></div>
+                </div>
+
+                <div className="db-card-heading db-card-heading-offset">
+                  <div className="db-settings-group-title">Application Information</div>
+                </div>
+                <div className="db-settings-row">
+                  <div><div className="db-settings-row-label">Application name</div></div>
+                  <div style={{ color: '#e6e9ef', fontSize: '1.3rem' }}>ShopPrime</div>
+                </div>
+                <div className="db-settings-row">
+                  <div><div className="db-settings-row-label">Store currency</div></div>
+                  <div style={{ color: '#e6e9ef', fontSize: '1.3rem' }}>INR</div>
+                </div>
+                <div className="db-settings-row">
+                  <div><div className="db-settings-row-label">Storefront platform</div></div>
+                  <div style={{ color: '#e6e9ef', fontSize: '1.3rem' }}>WordPress + WooCommerce</div>
+                </div>
               </div>
             </section>
           </main>
@@ -693,7 +696,7 @@ export default function Account() {
             </div>
             <div className="modal-footer">
               <button className="modal-btn-secondary" onClick={() => { setDeleteTarget(null); setReplacementDefaultId(''); }} type="button">Cancel</button>
-              <button className="modal-btn-primary" onClick={() => void confirmDeleteDefaultAddress()} type="button">Remove address</button>
+              <button className="modal-btn-danger" onClick={() => void confirmDeleteDefaultAddress()} type="button">Remove address</button>
             </div>
           </div>
         </div>

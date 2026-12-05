@@ -73,13 +73,13 @@ describe('Account page', () => {
     ] as any);
   });
 
-  it('renders real profile data and removes fake account claims', async () => {
+  it('renders real profile data and removes fake/duplicate account claims', async () => {
     renderAccount();
 
-    await screen.findByText('Customer ID');
+    (await screen.findAllByText('Customer ID')).length;
     expect(screen.getAllByText('Asha Roy').length).toBeGreaterThan(0);
     expect(screen.getAllByText('asha@example.com').length).toBeGreaterThan(0);
-    expect(screen.getByText('7')).toBeInTheDocument();
+    expect(screen.getAllByText('7').length).toBeGreaterThan(0);
 
     expect(screen.queryByText(/Member Since/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/Premium Member/i)).not.toBeInTheDocument();
@@ -88,6 +88,9 @@ describe('Account page', () => {
     expect(screen.queryByText(/Change Password/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/Deactivate Account/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/Saved!/i)).not.toBeInTheDocument();
+    // No duplicate right-side logout/security card
+    expect(screen.queryByText(/Sign out of this account/i)).not.toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: /logout/i })).toHaveLength(1);
   });
 
   it('shows real order count and only latest 3 recent orders', async () => {
@@ -114,7 +117,7 @@ describe('Account page', () => {
 
   it('logs out using existing auth flow', async () => {
     renderAccount();
-    await screen.findByText('Customer ID');
+    (await screen.findAllByText('Customer ID')).length;
     fireEvent.click(screen.getAllByRole('button', { name: /logout/i })[0]);
     expect(logoutMock).toHaveBeenCalled();
     expect(navigateMock).toHaveBeenCalledWith('/');
@@ -132,6 +135,48 @@ describe('Account page', () => {
     expect((await screen.findAllByText('Could not load orders right now.')).length).toBeGreaterThan(0);
   });
 
+  it('settings shows real account/app info and no notification toggles', async () => {
+    renderAccount();
+    (await screen.findAllByText('Customer ID')).length;
+
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+
+    expect(await screen.findByText('Account Information')).toBeInTheDocument();
+    expect(screen.getByText('Privacy & Security')).toBeInTheDocument();
+    expect(screen.getByText('Application Information')).toBeInTheDocument();
+    expect(screen.getByText('ShopPrime')).toBeInTheDocument();
+    expect(screen.getByText('INR')).toBeInTheDocument();
+    expect(screen.getByText('WordPress + WooCommerce')).toBeInTheDocument();
+    expect(screen.getAllByText('Signed in').length).toBeGreaterThan(0);
+
+    expect(screen.queryByText(/Email Notifications/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Push Notifications/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/SMS Notifications/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
+  });
+
+  it('address actions use intended classes and default flows remain intact', async () => {
+    vi.mocked(api.getAddresses).mockResolvedValue([
+      { id: 'addr1', name: 'Asha Roy', tags: ['Default', 'Home'], line1: '12 Park Street', line2: 'Kolkata', country: 'IN', phone: '9999999999', is_default_shipping: true, is_default_billing: true },
+      { id: 'addr2', name: 'Asha Office', tags: ['Office'], line1: 'Office Road', line2: 'Mumbai', country: 'IN', phone: '8888888888' },
+    ] as any);
+    vi.mocked(api.setDefaultAddress).mockResolvedValue([] as any);
+
+    renderAccount();
+    (await screen.findAllByText('Customer ID')).length;
+    fireEvent.click(screen.getByRole('button', { name: 'Addresses' }));
+
+    const editButtons = await screen.findAllByRole('button', { name: 'Edit' });
+    const setDefaultButtons = screen.getAllByRole('button', { name: 'Set default' });
+    expect(editButtons[0]).toHaveClass('db-btn-outline');
+    expect(setDefaultButtons[0]).toHaveClass('db-btn-outline');
+
+    fireEvent.click(setDefaultButtons[1]);
+    await waitFor(() => {
+      expect(api.setDefaultAddress).toHaveBeenCalledWith('addr2', 'both');
+    });
+  });
+
   it('handles default-address deletion with one replacement (auto-selected, no selector)', async () => {
     vi.mocked(api.getAddresses).mockResolvedValue([
       { id: 'addr1', name: 'Asha Roy', tags: ['Default', 'Home'], line1: '12 Park Street', line2: 'Kolkata', country: 'IN', phone: '9999999999', is_default_shipping: true, is_default_billing: true },
@@ -139,7 +184,7 @@ describe('Account page', () => {
     ] as any);
     vi.mocked(api.deleteAddress).mockResolvedValue([] as any);
     renderAccount();
-    await screen.findByText('Customer ID');
+    (await screen.findAllByText('Customer ID')).length;
 
     fireEvent.click(screen.getByRole('button', { name: 'Addresses' }));
     const removeButtons = await screen.findAllByLabelText('Remove address');
@@ -159,7 +204,7 @@ describe('Account page', () => {
   it('renders deterministic mock customer id when provided by API', async () => {
     vi.mocked(api.getUser).mockResolvedValue({ id: 1001, name: 'Subrata Haldar', email: 'subrata291291@gmail.com', avatar: '' } as any);
     renderAccount();
-    expect(await screen.findByText('1001')).toBeInTheDocument();
+    expect((await screen.findAllByText('1001')).length).toBeGreaterThan(0);
   });
 
   it('handles default-address deletion with multiple replacements and requires selection', async () => {
@@ -170,7 +215,7 @@ describe('Account page', () => {
     ] as any);
     vi.mocked(api.deleteAddress).mockResolvedValue([] as any);
     renderAccount();
-    await screen.findByText('Customer ID');
+    (await screen.findAllByText('Customer ID')).length;
 
     fireEvent.click(screen.getByRole('button', { name: 'Addresses' }));
     const removeButtons = await screen.findAllByLabelText('Remove address');
@@ -195,4 +240,6 @@ describe('Account page', () => {
     });
   });
 });
+
+
 
