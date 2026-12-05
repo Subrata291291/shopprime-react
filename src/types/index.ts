@@ -60,7 +60,7 @@ export interface ShopFilters {
 export interface Order {
   id: string;
   date: string;
-  status: 'processing' | 'shipped' | 'delivered' | 'cancelled';
+  status: 'Payment Pending' | 'Processing' | 'On Hold' | 'Completed' | 'Failed' | 'Cancelled' | 'Refunded' | 'Unknown' | 'processing' | 'shipped' | 'delivered' | 'cancelled';
   total: number;
   items: CartItem[];
 }

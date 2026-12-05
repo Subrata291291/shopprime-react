@@ -44,6 +44,8 @@ vi.mock('../../services/api', () => ({
     updateAddress: vi.fn(),
     deleteAddress: vi.fn(),
     setDefaultAddress: vi.fn(),
+    updateProfile: vi.fn(),
+    changePassword: vi.fn(),
   },
 }));
 
@@ -85,9 +87,11 @@ describe('Account page', () => {
     expect(screen.queryByText(/Premium Member/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/Upgrade Plan/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/Enable 2FA/i)).not.toBeInTheDocument();
-    expect(screen.queryByText(/Change Password/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/Deactivate Account/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/Saved!/i)).not.toBeInTheDocument();
+    // Real profile edit + password change (requested) are present; no fake claims.
+    expect(screen.getByRole('button', { name: /edit name/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /update password/i })).toBeInTheDocument();
     // No duplicate right-side logout/security card
     expect(screen.queryByText(/Sign out of this account/i)).not.toBeInTheDocument();
     expect(screen.getAllByRole('button', { name: /logout/i })).toHaveLength(1);
@@ -239,8 +243,64 @@ describe('Account page', () => {
       expect(api.deleteAddress).toHaveBeenCalledWith('addr1', 'addr3');
     });
   });
+
+
+  it('saves profile name via real API and rejects invalid name', async () => {
+    vi.mocked(api.updateProfile).mockResolvedValue({ token: 't2', user: { id: 7, name: 'Asha R', email: 'asha@example.com', avatar: '' } } as any);
+    renderAccount();
+    await screen.findAllByText('Customer ID');
+
+    fireEvent.click(screen.getByRole('button', { name: /edit name/i }));
+    const input = screen.getByDisplayValue('Asha Roy');
+    fireEvent.change(input, { target: { value: 'A' } });
+    fireEvent.click(screen.getByRole('button', { name: /^save$/i }));
+    expect(await screen.findByText(/valid name/i)).toBeInTheDocument();
+    expect(api.updateProfile).not.toHaveBeenCalled();
+
+    fireEvent.change(screen.getByDisplayValue('A'), { target: { value: 'Asha R' } });
+    fireEvent.click(screen.getByRole('button', { name: /^save$/i }));
+    await waitFor(() => expect(api.updateProfile).toHaveBeenCalledWith('Asha R'));
+  });
+
+  it('validates change password inputs and calls API on success', async () => {
+    vi.mocked(api.changePassword).mockResolvedValue({ token: 't3', user: { id: 7, name: 'Asha Roy', email: 'asha@example.com', avatar: '' } } as any);
+    renderAccount();
+    await screen.findAllByText('Customer ID');
+
+    fireEvent.click(screen.getByRole('button', { name: /update password/i }));
+    expect(await screen.findByText(/All password fields are required/i)).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText(/^Current Password$/i, { selector: 'input' }), { target: { value: 'oldpass123' } });
+    fireEvent.change(screen.getByLabelText(/^New Password$/i, { selector: 'input' }), { target: { value: 'short' } });
+    fireEvent.change(screen.getByLabelText(/^Confirm New Password$/i, { selector: 'input' }), { target: { value: 'short' } });
+    fireEvent.click(screen.getByRole('button', { name: /update password/i }));
+    expect(await screen.findByText(/at least 8 characters/i)).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText(/^New Password$/i, { selector: 'input' }), { target: { value: 'newpass123' } });
+    fireEvent.change(screen.getByLabelText(/^Confirm New Password$/i, { selector: 'input' }), { target: { value: 'newpass123' } });
+    fireEvent.click(screen.getByRole('button', { name: /update password/i }));
+    await waitFor(() => expect(api.changePassword).toHaveBeenCalledWith('oldpass123', 'newpass123', 'newpass123'));
+  });
+
+
+  it('renders full saved address details including street, city, state and postcode', async () => {
+    vi.mocked(api.getAddresses).mockResolvedValue([
+      {
+        id: 'addr1', name: 'Subrata Halder', tags: ['Default', 'Home'],
+        line1: 'Kolkata Anandapally 3rd Lane', line2: 'Burdwan, Kolkata, West Bengal, 713103',
+        address_1: 'Kolkata Anandapally 3rd Lane', address_2: 'Burdwan',
+        city: 'Kolkata', state: 'West Bengal', postcode: '713103',
+        country: 'India', phone: '7001906952', is_default_shipping: true, is_default_billing: true,
+      },
+    ] as any);
+    renderAccount();
+    await screen.findByText('Subrata Halder');
+    expect(screen.getByText(/Kolkata Anandapally 3rd Lane/)).toBeInTheDocument();
+    expect(screen.getByText(/Burdwan/)).toBeInTheDocument();
+    expect(screen.getByText(/Kolkata/)).toBeInTheDocument();
+    expect(screen.getByText(/West Bengal - 713103/)).toBeInTheDocument();
+    expect(screen.getByText(/India/)).toBeInTheDocument();
+    expect(screen.getByText(/7001906952/)).toBeInTheDocument();
+  });
+
 });
-
-
-
-

@@ -1818,7 +1818,7 @@ CHECKOUT PAGE STYLES
 }
 
 .section-number {
-  display: flex;
+  display: inline-flex;
   align-items: center;
   justify-content: center;
   width: 3.6rem;
@@ -1828,8 +1828,8 @@ CHECKOUT PAGE STYLES
   border-radius: 50%;
   font-weight: 700;
   font-size: 1.6rem;
+  line-height: 1;
   flex-shrink: 0;
-  margin-top: -0.2rem;
 }
 
 .section-title {
@@ -1957,10 +1957,19 @@ CHECKOUT PAGE STYLES
   height: 2.6rem;
   background: #4d7fff;
   border-radius: 50%;
-  display: flex;
+  display: inline-flex;
   align-items: center;
   justify-content: center;
   color: #fff;
+  line-height: 1;
+}
+
+.address-check i {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+  font-size: 1.3rem;
 }
 
 .address-type {
@@ -4187,6 +4196,36 @@ html {
 .db-status-badge.cancelled {
   background: rgba(210, 50, 50, 0.12);
   color: #d23232;
+}
+
+.db-status-badge.payment-pending {
+  background: rgba(255, 180, 50, 0.16);
+  color: #ffb432;
+}
+
+.db-status-badge.on-hold {
+  background: rgba(255, 180, 50, 0.12);
+  color: #f0b45c;
+}
+
+.db-status-badge.completed {
+  background: rgba(50, 200, 100, 0.12);
+  color: #32c864;
+}
+
+.db-status-badge.failed {
+  background: rgba(210, 50, 50, 0.12);
+  color: #d23232;
+}
+
+.db-status-badge.refunded {
+  background: rgba(158, 158, 158, 0.14);
+  color: #b0b8c4;
+}
+
+.db-status-badge.unknown {
+  background: rgba(158, 158, 158, 0.14);
+  color: #b0b8c4;
 }
 
 /* ─────────────────────────────────────────────────────────── */
@@ -7823,4 +7862,83 @@ PRODUCTS LIST VIEW
 }
 @media (max-width: 390px) {
   .cart-recommend-swiper .product-content { min-height: 190px; }
+}
+
+
+/* Account - Change Password (compact) */
+.db-password-subtitle {
+  margin: -0.2rem 0 1rem;
+  color: #9aa8b8;
+  font-size: 1.2rem;
+}
+.db-password-msg {
+  margin-bottom: 1rem;
+  padding: 0.8rem 1rem;
+  border-radius: 0.8rem;
+  font-size: 1.2rem;
+  border: 1px solid transparent;
+}
+.db-password-msg.is-success { color: #b7f0c2; background: rgba(34,197,94,0.08); border-color: rgba(34,197,94,0.2); }
+.db-password-msg.is-error { color: #f7c7c7; background: rgba(239,68,68,0.08); border-color: rgba(239,68,68,0.2); }
+.db-password-form {
+  max-width: 52rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1.2rem;
+}
+.db-password-field label {
+  display: block;
+  font-size: 1.1rem;
+  font-weight: 500;
+  color: #8a94a3;
+  margin-bottom: 0.55rem;
+}
+.db-password-input-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+.db-password-input {
+  width: 100%;
+  min-height: 4.6rem;
+  background: #111115;
+  border: 1px solid rgba(255,255,255,0.08);
+  border-radius: 0.8rem;
+  padding: 1rem 4.2rem 1rem 1.2rem;
+  color: #eef2f7;
+  font-size: 1.35rem;
+  line-height: 1.4;
+  outline: none;
+  transition: border-color 0.2s, box-shadow 0.2s, background-color 0.2s;
+}
+.db-password-input::placeholder { color: #6b7280; }
+.db-password-input:hover { border-color: rgba(255,255,255,0.16); }
+.db-password-input:focus {
+  border-color: rgba(77,127,255,0.7);
+  box-shadow: 0 0 0 3px rgba(77,127,255,0.12);
+}
+.db-password-input:disabled { opacity: 0.65; cursor: not-allowed; }
+.db-password-toggle {
+  position: absolute;
+  right: 0.8rem;
+  top: 50%;
+  transform: translateY(-50%);
+  background: none;
+  border: none;
+  color: #7b8594;
+  cursor: pointer;
+  padding: 0.4rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.35rem;
+  line-height: 1;
+}
+.db-password-toggle:hover { color: #d7deea; }
+.db-password-toggle:focus-visible { outline: 2px solid rgba(77,127,255,0.7); outline-offset: 2px; border-radius: 0.4rem; }
+.db-password-actions { padding-top: 0.4rem; }
+.db-password-submit { min-width: 16rem; }
+@media (max-width: 640px) {
+  .db-password-form { max-width: 100%; }
+  .db-password-submit { width: 100%; }
 }

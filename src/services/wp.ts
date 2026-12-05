@@ -254,22 +254,68 @@ export function wpProductToProduct(wp: any): Product {
   };
 }
 
-export function mapStatus(status: string): 'Ordered' | 'Shipped' | 'In Transit' | 'Delivered' | 'Cancelled' {
+export type OrderDisplayStatus =
+  | 'Payment Pending'
+  | 'Processing'
+  | 'On Hold'
+  | 'Completed'
+  | 'Failed'
+  | 'Cancelled'
+  | 'Refunded'
+  | 'Unknown';
+
+export function mapStatus(status: string): OrderDisplayStatus {
   switch (status) {
     case 'pending':
-    case 'on-hold':
+      return 'Payment Pending';
     case 'processing':
-      return 'Ordered';
+      return 'Processing';
+    case 'on-hold':
+      return 'On Hold';
     case 'completed':
-      return 'Delivered';
-    case 'cancelled':
-    case 'refunded':
+      return 'Completed';
     case 'failed':
+      return 'Failed';
+    case 'cancelled':
       return 'Cancelled';
+    case 'refunded':
+      return 'Refunded';
     default:
-      return 'Shipped';
+      return 'Unknown';
   }
 }
+
+export function canPayOrder(rawStatus?: string): boolean {
+  return rawStatus === 'pending';
+}
+
+export const normalizeAddressEntry = (entry: any, index = 0) => ({
+  id: entry?.id ?? index + 1,
+  name: entry?.name || `${entry?.first_name || ''} ${entry?.last_name || ''}`.trim() || 'Customer',
+  tags: [
+    entry?.is_default_shipping ? 'Default' : null,
+    entry?.label || (entry?.is_default_billing ? 'Billing' : 'Home'),
+  ].filter(Boolean),
+  line1: entry?.address_1 || entry?.line1 || '',
+  line2: [entry?.address_2, entry?.city, entry?.state, entry?.postcode].filter(Boolean).join(', ') || entry?.line2 || '',
+  country: entry?.country || '',
+  phone: entry?.phone || '',
+  email: entry?.email || '',
+  city: entry?.city || '',
+  state: entry?.state || '',
+  postcode: entry?.postcode || '',
+  address_1: entry?.address_1 || entry?.line1 || '',
+  address_2: entry?.address_2 || entry?.line2_raw || '',
+  is_default_billing: !!entry?.is_default_billing,
+  is_default_shipping: !!entry?.is_default_shipping,
+  label: entry?.label || 'Home',
+  raw: entry,
+});
+
+const normalizeAddressList = (data: any): any[] => {
+  const list = Array.isArray(data?.addresses) ? data.addresses : (Array.isArray(data) ? data : []);
+  return list.map((entry: any, index: number) => normalizeAddressEntry(entry, index));
+};
 
 export const wpService = {
   // ─── Products ──────────────────────────────────────────────────────
@@ -378,15 +424,27 @@ export const wpService = {
       status,
       rawStatus: String(o?.status || ''),
       paymentUrl: o?.payment_url || '',
-      items: Array.isArray(o?.line_items) ? o.line_items.map((li: any) => ({
-        id: li.product_id,
-        name: li.name,
-        image: li.image?.src || '',
-        qty: Number(li.quantity) || 0,
-        variant: li.meta_data?.find((m: any) => m.key === 'Color')?.value || li.meta_data?.find((m: any) => m.key === 'Size')?.value || '',
-        price: Number.parseFloat(String(li.price ?? '0')),
-        lineTotal: li.total !== undefined ? Number.parseFloat(String(li.total)) : undefined,
-      })) : [],
+      paymentToken: o?.payment_token || '',
+      paymentMethod: String(o?.payment_method || ''),
+      paymentMethodTitle: String(o?.payment_method_title || ''),
+      transactionId: String(o?.transaction_id || ''),
+      datePaid: o?.date_paid ? String(o.date_paid) : '',
+      items: Array.isArray(o?.line_items) ? o.line_items.map((li: any) => {
+        const img = li?.image;
+        const image =
+          typeof img === 'string'
+            ? img
+            : (img && typeof img === 'object' ? (img.src || img.thumbnail || img.url || '') : '');
+        return {
+          id: li.product_id,
+          name: li.name,
+          image: image || '',
+          qty: Number(li.quantity) || 0,
+          variant: li.meta_data?.find((m: any) => m.key === 'Color')?.value || li.meta_data?.find((m: any) => m.key === 'Size')?.value || '',
+          price: Number.parseFloat(String(li.price ?? '0')),
+          lineTotal: li.total !== undefined ? Number.parseFloat(String(li.total)) : undefined,
+        };
+      }) : [],
       // No synthetic tracking timeline is fabricated from guessed facility events.
       activity: [],
       lastSeenPlace: '',
@@ -429,7 +487,7 @@ export const wpService = {
       phone: String(orderData.phone || ''),
       address_1: String(address.address || ''),
       city: String(address.city || ''),
-      country: String(address.countryCode || 'IN'),
+      country: String(address.countryCode || address.country || 'IN'),
       state: String(address.state || ''),
       postcode: String(address.postcode || ''),
     };
@@ -439,7 +497,6 @@ export const wpService = {
       payment_method: 'razorpay',
       payment_method_title: orderData.paymentMethod || 'Pending payment',
       storefront_url: window.location.origin,
-      shipping_method: orderData.shippingMethod,
       items: orderData.items?.map((item: any) => ({
         product_id: item.product.id,
         quantity: item.quantity,
@@ -457,22 +514,22 @@ export const wpService = {
     };
   },
 
-  async createRazorpayOrder(orderId: number, paymentToken: string): Promise<any> {
-    const { data } = await headlessApi.post('/payments/razorpay/order', {
-      order_id: orderId,
-      payment_token: paymentToken,
-    });
+  async createRazorpayOrder(orderId: number, paymentToken?: string): Promise<any> {
+    const body: any = { order_id: orderId };
+    if (paymentToken) body.payment_token = paymentToken;
+    const { data } = await headlessApi.post('/payments/razorpay/order', body);
     return data;
   },
 
-  async verifyRazorpayPayment(orderId: number, paymentToken: string, payment: any): Promise<any> {
-    const { data } = await headlessApi.post('/payments/razorpay/verify', {
+  async verifyRazorpayPayment(orderId: number, paymentToken: string | undefined, payment: any): Promise<any> {
+    const body: any = {
       order_id: orderId,
-      payment_token: paymentToken,
       razorpay_order_id: payment.razorpay_order_id,
       razorpay_payment_id: payment.razorpay_payment_id,
       razorpay_signature: payment.razorpay_signature,
-    });
+    };
+    if (paymentToken) body.payment_token = paymentToken;
+    const { data } = await headlessApi.post('/payments/razorpay/verify', body);
     return data;
   },
 
@@ -517,6 +574,32 @@ export const wpService = {
     }
   },
 
+  async updateProfile(name: string): Promise<{ token?: string; user: any } | null> {
+    if (isMockMode()) {
+      return { token: 'mock-token', user: { ...mockUser, name } };
+    }
+    if (!isWpConfigured()) {
+      throw new Error('Zyraluxe authentication API is not configured.');
+    }
+    const { data } = await headlessApi.put('/customer/profile', { name });
+    return data || null;
+  },
+
+  async changePassword(currentPassword: string, newPassword: string, confirmPassword: string): Promise<{ token?: string; user: any } | null> {
+    if (isMockMode()) {
+      return { token: 'mock-token', user: mockUser };
+    }
+    if (!isWpConfigured()) {
+      throw new Error('Zyraluxe authentication API is not configured.');
+    }
+    const { data } = await headlessApi.post('/customer/password', {
+      current_password: currentPassword,
+      new_password: newPassword,
+      confirm_password: confirmPassword,
+    });
+    return data || null;
+  },
+
   async getCurrentUser(): Promise<any> {
     if (isMockMode()) {
       return mockUser;
@@ -541,40 +624,18 @@ export const wpService = {
   },
 
   // ─── Customer Data ──────────────────────────────────────────────────
+
   async getAddresses(): Promise<any[]> {
     if (isMockMode()) {
-      return mockAddresses;
+      return normalizeAddressList(mockAddresses);
     }
     if (!isWpConfigured()) {
       return [];
     }
-    const normalize = (entry: any, index: number) => ({
-      id: entry?.id ?? index + 1,
-      name: entry?.name || `${entry?.first_name || ''} ${entry?.last_name || ''}`.trim() || 'Customer',
-      tags: [
-        entry?.is_default_shipping ? 'Default' : null,
-        entry?.label || (entry?.is_default_billing ? 'Billing' : 'Home'),
-      ].filter(Boolean),
-      line1: entry?.address_1 || entry?.line1 || '',
-      line2: [entry?.address_2, entry?.city, entry?.state, entry?.postcode].filter(Boolean).join(', ') || entry?.line2 || '',
-      country: entry?.country || '',
-      phone: entry?.phone || '',
-      email: entry?.email || '',
-      city: entry?.city || '',
-      state: entry?.state || '',
-      postcode: entry?.postcode || '',
-      address_1: entry?.address_1 || entry?.line1 || '',
-      address_2: entry?.address_2 || '',
-      is_default_billing: !!entry?.is_default_billing,
-      is_default_shipping: !!entry?.is_default_shipping,
-      label: entry?.label || 'Home',
-      raw: entry,
-    });
-
     try {
       const { data } = await headlessApi.get('/customer/addresses');
       const list = Array.isArray(data?.addresses) ? data.addresses : [];
-      if (list.length > 0) return list.map(normalize);
+      if (list.length > 0) return list.map((entry: any, index: number) => normalizeAddressEntry(entry, index));
     } catch {
       // fall back to legacy single-address endpoint
     }
@@ -584,7 +645,7 @@ export const wpService = {
       const customer = data.billing || {};
       const shipping = data.shipping || {};
       if (shipping?.address_1) {
-        return [normalize({ ...shipping, phone: shipping.phone || customer.phone || '', email: shipping.email || customer.email || '', is_default_shipping: true, is_default_billing: true, label: 'Home' }, 0)];
+        return [normalizeAddressEntry({ ...shipping, phone: shipping.phone || customer.phone || '', email: shipping.email || customer.email || '', is_default_shipping: true, is_default_billing: true, label: 'Home' }, 0)];
       }
       return [];
     } catch {
@@ -593,28 +654,28 @@ export const wpService = {
   },
 
   async createAddress(payload: any): Promise<any[]> {
-    if (isMockMode()) return mockAddresses;
+    if (isMockMode()) return normalizeAddressList(mockAddresses);
     const { data } = await headlessApi.post('/customer/addresses', payload);
-    return Array.isArray(data?.addresses) ? data.addresses : [];
+    return normalizeAddressList(data);
   },
 
   async updateAddress(id: string | number, payload: any): Promise<any[]> {
-    if (isMockMode()) return mockAddresses;
+    if (isMockMode()) return normalizeAddressList(mockAddresses);
     const { data } = await headlessApi.put(`/customer/addresses/${encodeURIComponent(String(id))}`, payload);
-    return Array.isArray(data?.addresses) ? data.addresses : [];
+    return normalizeAddressList(data);
   },
 
   async deleteAddress(id: string | number, replacementId?: string | number): Promise<any[]> {
-    if (isMockMode()) return mockAddresses;
+    if (isMockMode()) return normalizeAddressList(mockAddresses);
     const config = replacementId ? { data: { replacement_id: String(replacementId) } } : undefined;
     const { data } = await headlessApi.delete(`/customer/addresses/${encodeURIComponent(String(id))}`, config);
-    return Array.isArray(data?.addresses) ? data.addresses : [];
+    return normalizeAddressList(data);
   },
 
   async setDefaultAddress(id: string | number, type: 'billing' | 'shipping' | 'both' = 'shipping'): Promise<any[]> {
-    if (isMockMode()) return mockAddresses;
+    if (isMockMode()) return normalizeAddressList(mockAddresses);
     const { data } = await headlessApi.post(`/customer/addresses/${encodeURIComponent(String(id))}/default`, { type });
-    return Array.isArray(data?.addresses) ? data.addresses : [];
+    return normalizeAddressList(data);
   },
 
   async getPayments(): Promise<any[]> {

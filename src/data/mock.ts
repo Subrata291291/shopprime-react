@@ -40,7 +40,7 @@ export type MockOrder = {
     city: string;
     country: string;
   };
-  status: 'Ordered' | 'Shipped' | 'In Transit' | 'Delivered' | 'Cancelled';
+  status: 'Payment Pending' | 'Processing' | 'On Hold' | 'Completed' | 'Failed' | 'Cancelled' | 'Refunded' | 'Unknown';
   currency?: string;
   rawStatus?: string;
   orderId?: number;
@@ -107,7 +107,7 @@ export const mockOrders: MockOrder[] = [
     total: 748.00,
     subtotal: 748.00,
     shipping: 'FREE',
-    status: 'In Transit',
+    status: 'Processing', rawStatus: 'processing',
     items: [
       { id: 1, name: 'PrimeX Wireless Headphones', image: 'https://images.unsplash.com/photo-1505740420928-5e560c06d30e?auto=format&fit=crop&w=100&q=80', qty: 1, variant: 'Midnight Black', price: 299.00 },
       { id: 2, name: 'TechMaster 4K Monitor', image: 'https://images.unsplash.com/photo-1527443224154-c4a573d5f5ec?auto=format&fit=crop&w=100&q=80', qty: 1, variant: 'Ultra-Wide 32"', price: 449.00 },
@@ -133,7 +133,7 @@ export const mockOrders: MockOrder[] = [
   },
   {
     id: 'SP-97120', date: 'Oct 12, 2023', estimatedDelivery: 'Thursday, Oct 16, 2023',
-    total: 45.50, subtotal: 45.50, shipping: 'FREE', shippingMethod: 'Standard Shipping', tax: 0, status: 'Delivered',
+    total: 45.50, subtotal: 45.50, shipping: 'FREE', shippingMethod: 'Standard Shipping', tax: 0, status: 'Completed', rawStatus: 'completed',
     paymentMethod: 'Credit / Debit Card',
     paymentBrand: 'Mastercard',
     billingNote: 'Paid via Mastercard',
@@ -152,7 +152,7 @@ export const mockOrders: MockOrder[] = [
   },
   {
     id: 'SP-95804', date: 'Sep 28, 2023', estimatedDelivery: 'Wednesday, Oct 2, 2023',
-    total: 220.00, subtotal: 220.00, shipping: 'FREE', shippingMethod: 'Standard Shipping', tax: 0, status: 'Delivered',
+    total: 220.00, subtotal: 220.00, shipping: 'FREE', shippingMethod: 'Standard Shipping', tax: 0, status: 'Completed', rawStatus: 'completed',
     paymentMethod: 'Credit / Debit Card',
     paymentBrand: 'Visa',
     billingNote: 'Paid via Visa',

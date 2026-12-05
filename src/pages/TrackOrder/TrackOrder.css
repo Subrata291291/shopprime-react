@@ -473,18 +473,40 @@
 }
 
 .to-ship-img {
-  width: 5rem;
-  height: 5rem;
+  width: 6.4rem;
+  height: 6.4rem;
   border-radius: 0.8rem;
   overflow: hidden;
   flex-shrink: 0;
-  background: #111;
+  background: #111827;
+  border: 1px solid rgba(255,255,255,0.06);
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 
 .to-ship-img img {
   width: 100%;
   height: 100%;
-  object-fit: cover;
+  object-fit: contain;
+  display: block;
+  background: #111827;
+}
+
+.to-ship-img-fallback {
+  width: 100%;
+  height: 100%;
+  display: grid;
+  place-items: center;
+  color: #9aa8b8;
+  font-size: 1rem;
+  text-align: center;
+  padding: 0.4rem;
+  line-height: 1.2;
+}
+
+.to-ship-img-fallback[hidden] {
+  display: none !important;
 }
 
 .to-ship-name {

@@ -1,6 +1,33 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../../services/api';
+import { canPayOrder } from '../../services/wp';
+
+declare global {
+  interface Window {
+    Razorpay?: new (options: Record<string, unknown>) => { open: () => void };
+  }
+}
+
+const loadRazorpayCheckout = (): Promise<void> => new Promise((resolve, reject) => {
+  if (window.Razorpay) {
+    resolve();
+    return;
+  }
+  const existingScript = document.getElementById('razorpay-checkout') as HTMLScriptElement | null;
+  if (existingScript) {
+    existingScript.addEventListener('load', () => resolve(), { once: true });
+    existingScript.addEventListener('error', () => reject(new Error('Razorpay failed to load.')), { once: true });
+    return;
+  }
+  const script = document.createElement('script');
+  script.id = 'razorpay-checkout';
+  script.src = 'https://checkout.razorpay.com/v1/checkout.js';
+  script.async = true;
+  script.onload = () => resolve();
+  script.onerror = () => reject(new Error('Razorpay failed to load.'));
+  document.body.appendChild(script);
+});
 import { useAuth } from '../../context/AuthContext';
 import { useCart } from '../../context/CartContext';
 import { useWishlist } from '../../context/WishlistContext';
@@ -71,6 +98,20 @@ export default function Account() {
   const [deleteTarget, setDeleteTarget] = useState<Address | null>(null);
   const [replacementDefaultId, setReplacementDefaultId] = useState<string>('');
   const [addressForm, setAddressForm] = useState<AddressForm>(EMPTY_ADDRESS);
+  const [payingOrderId, setPayingOrderId] = useState<number | string | null>(null);
+  const [paymentMessage, setPaymentMessage] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
+  const [editingName, setEditingName] = useState(false);
+  const [nameDraft, setNameDraft] = useState('');
+  const [profileSaving, setProfileSaving] = useState(false);
+  const [profileMsg, setProfileMsg] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
+  const [pwCurrent, setPwCurrent] = useState('');
+  const [pwNew, setPwNew] = useState('');
+  const [pwConfirm, setPwConfirm] = useState('');
+  const [pwSaving, setPwSaving] = useState(false);
+  const [pwMsg, setPwMsg] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
+  const [showPwCurrent, setShowPwCurrent] = useState(false);
+  const [showPwNew, setShowPwNew] = useState(false);
+  const [showPwConfirm, setShowPwConfirm] = useState(false);
   const ORDERS_PER_PAGE = 5;
   const RECENT_ORDERS_COUNT = 3;
 
@@ -113,6 +154,49 @@ export default function Account() {
     setLoading(false);
     setOrdersLoading(false);
   }, [authUser]);
+
+  const handlePayNow = useCallback(async (order: Order) => {
+    const rawStatus = String((order as any).rawStatus || '').toLowerCase();
+    const orderId = Number((order as any).orderId ?? 0);
+    if (!canPayOrder(rawStatus) || !Number.isFinite(orderId) || orderId <= 0) return;
+    if (payingOrderId !== null) return;
+    setPaymentMessage(null);
+    setPayingOrderId(orderId);
+    try {
+      const paymentToken = (order as any).paymentToken || undefined;
+      const razorpayOrder = await api.createRazorpayOrder(orderId, paymentToken);
+      await loadRazorpayCheckout();
+      if (!window.Razorpay) throw new Error('Razorpay failed to load.');
+      await new Promise<void>((resolve, reject) => {
+        const rzp = new window.Razorpay!({
+          key: razorpayOrder.key,
+          amount: razorpayOrder.amount,
+          currency: razorpayOrder.currency,
+          name: razorpayOrder.name,
+          description: razorpayOrder.description,
+          order_id: razorpayOrder.order_id,
+          prefill: razorpayOrder.prefill,
+          theme: { color: '#d4a853' },
+          modal: { ondismiss: () => reject(new Error('Payment was cancelled.')) },
+          handler: async (payment: any) => {
+            try {
+              await api.verifyRazorpayPayment(orderId, paymentToken, payment);
+              setPaymentMessage({ type: 'success', message: 'Payment successful. Order status updated.' });
+              await loadAccount();
+              resolve();
+            } catch (err: any) {
+              reject(err);
+            }
+          },
+        });
+        rzp.open();
+      });
+    } catch (err: any) {
+      const msg = err?.response?.data?.message || (err?.message && !String(err.message).startsWith('Request failed with status code') ? err.message : '') || 'Payment could not be completed. Please try again.'; setPaymentMessage({ type: 'error', message: msg });
+    } finally {
+      setPayingOrderId(null);
+    }
+  }, [loadAccount, payingOrderId]);
 
   useEffect(() => {
     if (!isLoggedIn) { navigate('/auth'); return; }
@@ -233,6 +317,38 @@ export default function Account() {
     }
   }, []);
 
+  const handleSaveName = useCallback(async () => {
+    const name = nameDraft.trim().replace(/\s+/g, ' ');
+    if (name.length < 2 || name.length > 60) { setProfileMsg({ type: 'error', message: 'Please enter a valid name (2-60 characters).' }); return; }
+    setProfileSaving(true); setProfileMsg(null);
+    try {
+      const res = await api.updateProfile(name);
+      if (res?.user) setUser(res.user);
+      if ((res as any)?.token) localStorage.setItem('auth_token', (res as any).token);
+      setEditingName(false);
+      setProfileMsg({ type: 'success', message: 'Name updated successfully.' });
+      await loadAccount();
+    } catch (err: any) {
+      setProfileMsg({ type: 'error', message: err?.response?.data?.message || err?.message || 'Could not update name.' });
+    } finally { setProfileSaving(false); }
+  }, [nameDraft, loadAccount]);
+
+  const handleChangePassword = useCallback(async () => {
+    setPwMsg(null);
+    if (!pwCurrent || !pwNew || !pwConfirm) { setPwMsg({ type: 'error', message: 'All password fields are required.' }); return; }
+    if (pwNew.length < 8) { setPwMsg({ type: 'error', message: 'New password must be at least 8 characters.' }); return; }
+    if (pwNew !== pwConfirm) { setPwMsg({ type: 'error', message: 'New password and confirmation do not match.' }); return; }
+    setPwSaving(true);
+    try {
+      const res = await api.changePassword(pwCurrent, pwNew, pwConfirm);
+      if ((res as any)?.token) localStorage.setItem('auth_token', (res as any).token);
+      setPwCurrent(''); setPwNew(''); setPwConfirm('');
+      setPwMsg({ type: 'success', message: 'Password changed successfully.' });
+    } catch (err: any) {
+      setPwMsg({ type: 'error', message: err?.response?.data?.message || err?.message || 'Could not change password.' });
+    } finally { setPwSaving(false); }
+  }, [pwCurrent, pwNew, pwConfirm]);
+
   const openOrder = useCallback((order: Order) => {
     setSelectedOrder(order);
     setShowOrderDetail(true);
@@ -332,11 +448,17 @@ export default function Account() {
                 <div className="db-card">
                   <div className="db-card-header">
                     <div className="db-card-title">Personal Information</div>
+                    {!editingName && <button className="db-btn-outline" type="button" onClick={() => { setNameDraft(user.name || ''); setProfileMsg(null); setEditingName(true); }}>Edit Name</button>}
                   </div>
+                  {profileMsg && <div style={{ marginBottom: '0.75rem', color: profileMsg.type === 'success' ? '#b7f0c2' : '#f7c7c7' }}>{profileMsg.message}</div>}
                   <div className="db-fields-grid">
                     <div className="db-field">
                       <label>Full Name</label>
-                      <div className="db-field-input"><span>{user.name || '—'}</span></div>
+                      {editingName ? (
+                        <input className="db-field-input" style={{ color: '#fff', background: '#111827', border: '1px solid #2d3748', borderRadius: 8, padding: '0.9rem 1rem' }} value={nameDraft} onChange={(e) => setNameDraft(e.target.value)} maxLength={60} />
+                      ) : (
+                        <div className="db-field-input"><span>{user.name || '—'}</span></div>
+                      )}
                     </div>
                     <div className="db-field">
                       <label>Email Address</label>
@@ -347,9 +469,50 @@ export default function Account() {
                       <div className="db-field-input"><span>{user.id ?? '—'}</span></div>
                     </div>
                   </div>
-                  <p style={{ color: '#9aa8b8', marginTop: '1rem', marginBottom: 0, fontSize: '1.2rem' }}>
-                    Profile editing is unavailable because no profile-update API is connected.
-                  </p>
+                  {editingName && (
+                    <div style={{ display: 'flex', gap: '0.75rem', marginTop: '1rem', flexWrap: 'wrap' }}>
+                      <button className="db-btn-track" type="button" disabled={profileSaving} onClick={() => void handleSaveName()}>{profileSaving ? 'Saving...' : 'Save'}</button>
+                      <button className="db-btn-outline" type="button" disabled={profileSaving} onClick={() => { setEditingName(false); setProfileMsg(null); }}>Cancel</button>
+                    </div>
+                  )}
+                </div>
+
+                <div className="db-card">
+                  <div className="db-card-header"><div className="db-card-title">Change Password</div></div>
+                  <p className="db-password-subtitle">Use your current password to set a new one.</p>
+                  {pwMsg && <div className={`db-password-msg ${pwMsg.type === 'success' ? 'is-success' : 'is-error'}`} role="status">{pwMsg.message}</div>}
+                  <div className="db-password-form">
+                    <div className="db-password-field">
+                      <label htmlFor="pw-current">Current Password</label>
+                      <div className="db-password-input-wrap">
+                        <input id="pw-current" type={showPwCurrent ? 'text' : 'password'} className="db-password-input" value={pwCurrent} onChange={(e) => setPwCurrent(e.target.value)} autoComplete="current-password" placeholder="Enter current password" />
+                        <button type="button" className="db-password-toggle" onClick={() => setShowPwCurrent(v => !v)} aria-label={showPwCurrent ? 'Hide current password' : 'Show current password'} aria-pressed={showPwCurrent}>
+                          <i className={`bi ${showPwCurrent ? 'bi-eye-slash' : 'bi-eye'}`}></i>
+                        </button>
+                      </div>
+                    </div>
+                    <div className="db-password-field">
+                      <label htmlFor="pw-new">New Password</label>
+                      <div className="db-password-input-wrap">
+                        <input id="pw-new" type={showPwNew ? 'text' : 'password'} className="db-password-input" value={pwNew} onChange={(e) => setPwNew(e.target.value)} autoComplete="new-password" placeholder="Enter new password" />
+                        <button type="button" className="db-password-toggle" onClick={() => setShowPwNew(v => !v)} aria-label={showPwNew ? 'Hide new password' : 'Show new password'} aria-pressed={showPwNew}>
+                          <i className={`bi ${showPwNew ? 'bi-eye-slash' : 'bi-eye'}`}></i>
+                        </button>
+                      </div>
+                    </div>
+                    <div className="db-password-field">
+                      <label htmlFor="pw-confirm">Confirm New Password</label>
+                      <div className="db-password-input-wrap">
+                        <input id="pw-confirm" type={showPwConfirm ? 'text' : 'password'} className="db-password-input" value={pwConfirm} onChange={(e) => setPwConfirm(e.target.value)} autoComplete="new-password" placeholder="Confirm new password" />
+                        <button type="button" className="db-password-toggle" onClick={() => setShowPwConfirm(v => !v)} aria-label={showPwConfirm ? 'Hide confirm password' : 'Show confirm password'} aria-pressed={showPwConfirm}>
+                          <i className={`bi ${showPwConfirm ? 'bi-eye-slash' : 'bi-eye'}`}></i>
+                        </button>
+                      </div>
+                    </div>
+                    <div className="db-password-actions">
+                      <button className="db-btn-track db-password-submit" type="button" disabled={pwSaving} onClick={() => void handleChangePassword()}>{pwSaving ? 'Updating...' : 'Update Password'}</button>
+                    </div>
+                  </div>
                 </div>
 
                 <div className="db-card">
@@ -357,6 +520,11 @@ export default function Account() {
                     <div className="db-card-title">Recent Orders</div>
                     {orders.length > 0 && <button className="db-edit-all" onClick={() => switchTab('orders')} type="button">View All</button>}
                   </div>
+                  {paymentMessage && (
+                    <div style={{ marginBottom: '0.75rem', padding: '0.75rem 1rem', borderRadius: 8, background: paymentMessage.type === 'success' ? '#16321d' : '#3a1d1d', color: paymentMessage.type === 'success' ? '#b7f0c2' : '#f7c7c7' }}>
+                      {paymentMessage.message}
+                    </div>
+                  )}
                   {ordersLoading ? (
                     <p style={{ color: '#9aa8b8', padding: '1rem' }}>Loading orders...</p>
                   ) : ordersError ? (
@@ -368,17 +536,25 @@ export default function Account() {
                     <table className="db-orders-table">
                       <thead><tr><th>Order ID</th><th>Date</th><th>Status</th><th>Total</th><th></th></tr></thead>
                       <tbody>
-                        {recentOrders.map(o => (
+                        {recentOrders.map(o => {
+                          const raw = String((o as any).rawStatus || '').toLowerCase();
+                          const isPaying = payingOrderId === (o as any).orderId;
+                          return (
                           <tr key={o.id}>
                             <td>{o.id}</td>
                             <td>{displayDate(o.date)}</td>
-                            <td><span className={`db-status-badge ${statusClass(o.status)}`}>{String(o.status || '').toLowerCase()}</span></td>
+                            <td><span className={`db-status-badge ${statusClass(o.status)}`}>{String(o.status || '')}</span></td>
                             <td>{orderTotal(o)}</td>
-                            <td>
+                            <td style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+                              {canPayOrder(raw) && (
+                                <button className="db-btn-track" onClick={() => void handlePayNow(o)} type="button" disabled={payingOrderId !== null}>
+                                  {isPaying ? 'Processing...' : 'Pay Now'}
+                                </button>
+                              )}
                               <button className="db-btn-track" onClick={() => navigate(`/track-order?order=${encodeURIComponent(String(o.id))}`)} type="button">View / Track</button>
                             </td>
                           </tr>
-                        ))}
+                        );})}
                       </tbody>
                     </table>
                   ) : (
@@ -390,6 +566,11 @@ export default function Account() {
 
             <section className={`db-tab ${activeTab==='orders'?'active':''}`} id="tab-orders">
               <h2 className="db-tab-heading"><span>All Orders ({orders.length})</span></h2>
+              {paymentMessage && (
+                <div style={{ marginBottom: '0.75rem', padding: '0.75rem 1rem', borderRadius: 8, background: paymentMessage.type === 'success' ? '#16321d' : '#3a1d1d', color: paymentMessage.type === 'success' ? '#b7f0c2' : '#f7c7c7' }}>
+                  {paymentMessage.message}
+                </div>
+              )}
               {ordersLoading ? (
                 <div className="db-card"><p style={{ color: '#9aa8b8', margin: 0 }}>Loading orders...</p></div>
               ) : ordersError ? (
@@ -401,8 +582,15 @@ export default function Account() {
                 <>
                   <div className="db-orders-list">
                     {pagedOrders.map(order => {
-                      const normalizedStatus = String(order.status || '').toLowerCase();
-                      const statusIcon = normalizedStatus === 'delivered' ? 'bi-check-circle-fill' : normalizedStatus === 'cancelled' ? 'bi-x-circle-fill' : normalizedStatus === 'shipped' || normalizedStatus === 'in transit' ? 'bi-truck' : 'bi-hourglass-split';
+                      const normalizedStatus = String(order.status || '');
+                      const rawStatus = String((order as any).rawStatus || '').toLowerCase();
+                      const statusIcon = rawStatus === 'completed' ? 'bi-check-circle-fill'
+                        : rawStatus === 'cancelled' || rawStatus === 'failed' || rawStatus === 'refunded' ? 'bi-x-circle-fill'
+                        : rawStatus === 'processing' ? 'bi-gear-fill'
+                        : rawStatus === 'on-hold' ? 'bi-pause-circle-fill'
+                        : rawStatus === 'pending' ? 'bi-clock-fill'
+                        : 'bi-hourglass-split';
+                      const isPaying = payingOrderId === (order as any).orderId;
                       return (
                         <article key={order.id} className="db-order-card">
                           <div className="db-order-card-header">
@@ -443,6 +631,11 @@ export default function Account() {
                               </div>
                             </div>
                             <div className="db-order-actions">
+                              {canPayOrder(String((order as any).rawStatus || '').toLowerCase()) && (
+                                <button className="db-btn-track" onClick={() => void handlePayNow(order)} type="button" disabled={payingOrderId !== null}>
+                                  {isPaying ? 'Processing...' : 'Pay Now'}
+                                </button>
+                              )}
                               <button className="db-btn-ghost" onClick={() => openOrder(order)} type="button">View Order Details</button>
                               <button className="db-btn-track" onClick={() => navigate(`/track-order?order=${encodeURIComponent(String(order.id))}`)} type="button">
                                 Track / View
@@ -524,7 +717,14 @@ export default function Account() {
                       </div>
                       <button className="remove-btn db-address-remove" onClick={() => void handleRemoveAddress(addr)} aria-label="Remove address" type="button"><i className="bi bi-trash3"></i></button>
                       <div className="db-addr-name">{addr.name}</div>
-                      <div className="db-addr-text">{addr.line1}<br />{addr.line2}{addr.country ? <><br />{addr.country}</> : null}</div>
+                      <div className="db-addr-text">
+                        {(addr.address_1 || addr.line1) && <>{addr.address_1 || addr.line1}<br /></>}
+                        {addr.address_2 ? <>{addr.address_2}<br /></> : null}
+                        {addr.city ? <>{addr.city}{addr.state && !addr.postcode ? `, ${addr.state}` : ''}<br /></> : null}
+                        {(addr.state || addr.postcode) ? <>{[addr.state, addr.postcode].filter(Boolean).join(' - ')}<br /></> : null}
+                        {!addr.address_2 && !addr.city && !addr.state && !addr.postcode && addr.line2 ? <>{addr.line2}<br /></> : null}
+                        {addr.country ? <>{addr.country}</> : null}
+                      </div>
                       {addr.phone && <div className="db-addr-phone"><i className="bi bi-telephone" /> {addr.phone}</div>}
                       <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.75rem', flexWrap: 'wrap' }}>
                         <button className="db-btn-outline" onClick={() => openAddressModal(addr)} type="button">Edit</button>
@@ -540,11 +740,53 @@ export default function Account() {
             </section>
 
             <section className={`db-tab ${activeTab==='payments'?'active':''}`} id="tab-payments">
-              <div className="db-tab-heading"><h2>Payment Methods</h2><p>Saved payment methods are not available.</p></div>
+              <div className="db-tab-heading"><h2>Payment History</h2><p>Order payment records from your account.</p></div>
               <div className="db-card">
-                <p style={{ color: '#9aa8b8', margin: 0 }}>
-                  This store does not currently expose saved payment-method management. Card numbers/CVV are never stored by ShopPrime.
-                </p>
+                {ordersLoading ? (
+                  <p style={{ color: '#9aa8b8', margin: 0 }}>Loading payment history...</p>
+                ) : ordersError ? (
+                  <div>
+                    <p style={{ color: '#f7c7c7', marginBottom: '0.75rem' }}>Could not load payment history right now.</p>
+                    <button className="db-btn-outline" type="button" onClick={() => void loadAccount()}>Retry</button>
+                  </div>
+                ) : orders.length > 0 ? (
+                  <div style={{ overflowX: 'auto' }}>
+                    <table className="db-orders-table">
+                      <thead>
+                        <tr>
+                          <th>Order</th>
+                          <th>Date</th>
+                          <th>Method</th>
+                          <th>Amount</th>
+                          <th>Status</th>
+                          <th>Reference</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {orders.map((o) => {
+                          const raw = String((o as any).rawStatus || '').toLowerCase();
+                          const paid = raw === 'completed' || raw === 'processing';
+                          const paymentStatus = paid ? 'Paid' : raw === 'pending' ? 'Pending payment' : raw === 'failed' ? 'Failed' : raw === 'refunded' ? 'Refunded' : raw === 'cancelled' ? 'Cancelled' : raw === 'on-hold' ? 'On hold' : 'Unknown';
+                          const badgeClass = paid ? 'completed' : raw === 'pending' ? 'payment-pending' : raw === 'failed' ? 'failed' : raw === 'refunded' ? 'refunded' : raw === 'cancelled' ? 'cancelled' : raw === 'on-hold' ? 'on-hold' : 'unknown';
+                          const method = String((o as any).paymentMethodTitle || '').trim() || '—';
+                          const txn = String((o as any).transactionId || '').trim();
+                          return (
+                            <tr key={String(o.id)}>
+                              <td>{o.id}</td>
+                              <td>{displayDate(o.date)}</td>
+                              <td>{method}</td>
+                              <td>{orderTotal(o)}</td>
+                              <td><span className={`db-status-badge ${badgeClass}`}>{paymentStatus}</span></td>
+                              <td style={{ fontFamily: 'monospace', fontSize: '1.2rem' }}>{txn || '—'}</td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                ) : (
+                  <p style={{ color: '#9aa8b8', margin: 0 }}>No payment history available yet.</p>
+                )}
               </div>
             </section>
 

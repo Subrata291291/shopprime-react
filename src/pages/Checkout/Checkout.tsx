@@ -34,17 +34,6 @@ const loadRazorpayCheckout = (): Promise<void> => new Promise((resolve, reject) 
 });
 
 type CheckoutMode = 'guest' | 'logged-in';
-type ShippingMethod = 'xpressbees_surface' | 'xpressbees_air' | 'delhivery_surface' | 'delhivery_air' | 'blue_dart_air';
-
-const shippingOptions: { id: ShippingMethod; name: string; delivery: string; price: number }[] = [
-  { id: 'xpressbees_surface', name: 'Xpressbees Surface', delivery: 'Delivery by Sep 15, 2026', price: 118.36 },
-  { id: 'xpressbees_air', name: 'Xpressbees Air', delivery: 'Delivery by Sep 13, 2026', price: 147.36 },
-  { id: 'delhivery_surface', name: 'Delhivery Surface', delivery: 'Delivery by Sep 15, 2026', price: 131.36 },
-  { id: 'delhivery_air', name: 'Delhivery Air', delivery: 'Delivery by Sep 13, 2026', price: 164.36 },
-  { id: 'blue_dart_air', name: 'Blue Dart Air', delivery: 'Delivery by Sep 12, 2026', price: 215.25 },
-];
-
-const defaultShipping = shippingOptions[0];
 
 type AddressForm = {
   name: string;
@@ -65,7 +54,7 @@ const GuestCheckout = ({ items, subtotal, onComplete, onLogin, submitting }: {
   onLogin: () => void;
   submitting: boolean;
 }) => {
-  const [deliveryMethod, setDeliveryMethod] = useState<ShippingMethod>(defaultShipping.id);
+
   const [promoCode, setPromoCode] = useState('');
   const [promoApplied, setPromoApplied] = useState(false);
   const [email, setEmail] = useState('');
@@ -76,10 +65,9 @@ const GuestCheckout = ({ items, subtotal, onComplete, onLogin, submitting }: {
   const [postalCode, setPostalCode] = useState('');
   const [phone, setPhone] = useState('');
 
-  const shipping = shippingOptions.find((option) => option.id === deliveryMethod) || defaultShipping;
   const discount = promoApplied ? subtotal * 0.1 : 0;
   const finalSubtotal = subtotal - discount;
-  const total = finalSubtotal + shipping.price;
+  const total = finalSubtotal;
 
   const applyPromo = () => {
     const code = promoCode.trim().toUpperCase();
@@ -98,8 +86,8 @@ const GuestCheckout = ({ items, subtotal, onComplete, onLogin, submitting }: {
     onComplete({
       total,
       subtotal: finalSubtotal,
-      shipping: shipping.price,
-      shippingMethod: shipping.name,
+      shipping: 0,
+      shippingMethod: '',
       tax: 0,
       email,
       firstName,
@@ -108,7 +96,7 @@ const GuestCheckout = ({ items, subtotal, onComplete, onLogin, submitting }: {
       city,
       postalCode,
       phone,
-      deliveryMethod,
+
       paymentMethod: 'Razorpay',
     });
   };
@@ -169,27 +157,6 @@ const GuestCheckout = ({ items, subtotal, onComplete, onLogin, submitting }: {
           </div>
         </div>
 
-        {/* Delivery Method */}
-        <div className="checkout-section guest-only">
-          <div className="section-header">
-            <h2 className="section-title"><i className="bi bi-box-seam me-2"></i>Delivery Method</h2>
-          </div>
-          <div className="delivery-options">
-            {shippingOptions.map((option) => (
-            <div key={option.id} className={`delivery-option${deliveryMethod === option.id ? ' active' : ''}`} onClick={() => setDeliveryMethod(option.id)}>
-              <div className="d-flex align-items-center gap-3 w-100">
-                <input type="radio" name="delivery-method" checked={deliveryMethod === option.id} readOnly />
-                <label className="delivery-label flex-grow-1">
-                  <span className="delivery-name">{option.name}</span>
-                  <span className="delivery-desc">{option.delivery}</span>
-                </label>
-                <span className="delivery-price">{formatCurrency(option.price)}</span>
-              </div>
-            </div>
-            ))}
-          </div>
-        </div>
-
         {/* Payment Details */}
         <div className="checkout-section guest-only">
           <div className="section-header">
@@ -219,9 +186,9 @@ const GuestCheckout = ({ items, subtotal, onComplete, onLogin, submitting }: {
             ))}
           </div>
           <div className="price-line"><span className="price-label">Subtotal</span><span className="price-value" id="guest-subtotal">{promoApplied ? <><span style={{ textDecoration: 'line-through', color: '#777' }}>{formatCurrency(subtotal)}</span> <span style={{ color: '#4dff4d' }}>{formatCurrency(finalSubtotal)}</span></> : formatCurrency(subtotal)}</span></div>
-          <div className="price-line"><span className="price-label">Delivery</span><span className="price-value">{formatCurrency(shipping.price)}</span></div>
+          <div className="price-line"><span className="price-label">Shipping</span><span className="price-value" style={{ color: '#22C55E', fontWeight: 600 }}>Free Shipping</span></div>
           <div className="price-total"><span className="price-total-label">Total</span><span className="price-total-value guest-total-amount">{formatCurrency(total)}</span></div>
-          <button className="confirm-btn guest-purchase-btn" style={{ background: '#ff6b35' }} onClick={handleGuestSubmit} disabled={submitting}>
+          <button type="button" className="confirm-btn guest-purchase-btn" style={{ background: '#ff6b35' }} onClick={handleGuestSubmit} disabled={submitting}>
             {submitting ? 'Processing...' : 'Complete Purchase'} <i className="bi bi-lock-fill"></i>
           </button>
           <div className="security-message" style={{ textTransform: 'uppercase', fontSize: '1rem', fontWeight: 700, letterSpacing: '0.5px' }}>
@@ -246,9 +213,13 @@ export default function Checkout() {
   const { user, isLoggedIn } = useAuth();
   const navigate = useNavigate();
   const [mode, setMode] = useState<CheckoutMode>(isLoggedIn ? 'logged-in' : 'guest');
+
+  useEffect(() => {
+    if (isLoggedIn) setMode('logged-in');
+  }, [isLoggedIn]);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState('');
-  const [selectedShipping, setSelectedShipping] = useState<ShippingMethod>(defaultShipping.id);
+
   const [savedAddresses, setSavedAddresses] = useState<Address[]>([]);
   const [selectedAddressId, setSelectedAddressId] = useState<string | number | null>(null);
   const [addressDeletingId, setAddressDeletingId] = useState<string | number | null>(null);
@@ -406,11 +377,18 @@ export default function Checkout() {
   };
 
   const selectedAddress = savedAddresses.find((addr) => String(addr.id) === String(selectedAddressId)) || null;
-  const loggedInShippingOption = shippingOptions.find((option) => option.id === selectedShipping) || defaultShipping;
-  const loggedInShipping = loggedInShippingOption.price;
-  const loggedInTotal = subtotal + loggedInShipping;
+  const loggedInTotal = subtotal;
 
   const handleComplete = async (data: any) => {
+    if (submitting) return;
+    if (!items.length) {
+      setSubmitError('Your cart is empty.');
+      return;
+    }
+    if (mode === 'logged-in' && !selectedAddress) {
+      setSubmitError('Please select a delivery address before confirming your order.');
+      return;
+    }
     setSubmitting(true);
     setSubmitError('');
     const name = data.firstName && data.lastName ? `${data.firstName} ${data.lastName}` : user?.name || 'Guest User';
@@ -418,18 +396,23 @@ export default function Checkout() {
     const orderCity = selectedAddress ? selectedAddress.line2 : data.city || 'City';
     const orderEmail = user?.email || data.email;
     const orderPhone = selectedAddress?.phone || data.phone || '';
+    if (!orderEmail || !String(orderPhone).trim()) {
+      setSubmitting(false);
+      setSubmitError('Email and phone number are required to place the order.');
+      return;
+    }
     const paymentMethodLabel = data.paymentMethod || 'Razorpay';
     const paymentBrandLabel = data.paymentBrand || 'Razorpay';
     const orderPayload = buildCheckoutOrderPayload({
       items,
-      shippingMethod: data.shippingMethod || loggedInShippingOption.name,
-      shippingCost: data.shipping || loggedInShipping,
+      shippingMethod: '',
+      shippingCost: 0,
       shippingAddress: {
         name,
         address: orderAddress,
         city: orderCity,
         postcode: selectedAddress ? '' : data.postalCode || '',
-        country: selectedAddress?.country || 'United States',
+        country: selectedAddress?.country || data.country || 'India',
       },
       total: data.total,
       subtotal: data.subtotal,
@@ -440,26 +423,28 @@ export default function Checkout() {
       paymentBrand: paymentBrandLabel,
       billingNote: `Paid via ${paymentBrandLabel}`,
     });
+
+    let createdOrderResult: any = null;
     try {
       const result = await api.createOrder(orderPayload);
+      createdOrderResult = result;
       const orderDate = new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
-      const estDeliveryDate = new Date(Date.now() + 4 * 24 * 60 * 60 * 1000).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+
       const orderData = {
         id: result.id,
         orderNumber: String(result.paymentOrderId || result.id || '').replace(/^#/, ''),
         guestOrderToken: result.guestOrderToken || '',
         date: orderDate,
-        estimatedDelivery: estDeliveryDate,
         status: 'Ordered' as const,
         total: data.total,
         subtotal: data.subtotal,
-        shipping: data.shipping || loggedInShipping,
-        shippingMethod: data.shippingMethod || loggedInShippingOption.name,
+        shipping: 0,
+        shippingMethod: '',
         tax: data.tax || 0,
         paymentMethod: paymentMethodLabel,
         paymentBrand: paymentBrandLabel,
         billingNote: `Paid via ${paymentBrandLabel}`,
-        shippingAddress: { name, address: orderAddress, city: orderCity, country: selectedAddress?.country || 'United States' },
+        shippingAddress: { name, address: orderAddress, city: orderCity, country: selectedAddress?.country || data.country || 'India' },
         items: items.map((item) => ({
           id: `${item.product.id}-${item.selectedColor || 'standard'}`,
           name: item.product.name,
@@ -478,14 +463,15 @@ export default function Checkout() {
         ],
       };
 
+      window.sessionStorage.setItem('shopprime_last_order', JSON.stringify(orderData));
+
       if (result.paymentUrl && paymentMethodLabel === 'Razorpay') {
-        window.sessionStorage.setItem('shopprime_last_order', JSON.stringify(orderData));
-        if (!result.paymentOrderId || !result.paymentToken) {
-          throw new Error('Razorpay payment details are unavailable.');
+        if (!result.paymentOrderId || (!result.paymentToken && !isLoggedIn)) {
+          throw new Error('Razorpay payment details are unavailable. Your order was created; please use Pay Now from My Account.');
         }
         const razorpayOrder = await api.createRazorpayOrder(result.paymentOrderId, result.paymentToken);
         await loadRazorpayCheckout();
-        if (!window.Razorpay) throw new Error('Razorpay failed to load.');
+        if (!window.Razorpay) throw new Error('Razorpay failed to load. Your order was created; please use Pay Now from My Account.');
         const razorpay = new window.Razorpay({
           key: razorpayOrder.key,
           amount: razorpayOrder.amount,
@@ -500,19 +486,30 @@ export default function Checkout() {
               await api.verifyRazorpayPayment(result.paymentOrderId, result.paymentToken, payment);
               clearCart();
               navigate('/thank-you', { state: { order: orderData } });
-            } catch {
-              setSubmitError('Payment could not be verified. Please contact support before retrying.');
+            } catch (err: any) {
+              const msg = err?.response?.data?.message || err?.message || 'Payment could not be verified. Please contact support before retrying.';
+              setSubmitError(msg);
             }
+          },
+          modal: {
+            ondismiss: () => {
+              setSubmitError('Payment was not completed. Your order is saved as pending — you can complete payment from My Account using Pay Now.');
+            },
           },
         });
         razorpay.open();
         return;
       }
-      window.sessionStorage.setItem('shopprime_last_order', JSON.stringify(orderData));
+
       clearCart();
       navigate('/thank-you', { state: { order: orderData } });
-    } catch {
-      setSubmitError('Failed to place order. Please try again.');
+    } catch (err: any) {
+      const msg = err?.response?.data?.message || err?.message || 'Failed to place order. Please try again.';
+      if (createdOrderResult?.paymentOrderId) {
+        setSubmitError(`${msg} Your order was created as pending. Please use Pay Now from My Account.`);
+      } else {
+        setSubmitError(msg);
+      }
     } finally {
       setSubmitting(false);
     }
@@ -538,10 +535,12 @@ export default function Checkout() {
           <div style={{ fontSize: '1.4rem', color: '#888' }}>
             <Link to="/cart" style={{ color: '#888', textDecoration: 'none' }}>Cart</Link> <span style={{ color: '#fff' }}>&rarr; Checkout</span>
           </div>
+          {!isLoggedIn && (
           <div className="checkout-toggle-container">
             <button className={`checkout-toggle-btn${mode === 'logged-in' ? ' active' : ''}`} onClick={() => setMode('logged-in')}>Logged-in User</button>
             <button className={`checkout-toggle-btn${mode === 'guest' ? ' active' : ''}`} onClick={() => setMode('guest')}>Guest User</button>
           </div>
+          )}
         </div>
 
         <div style={{ display: mode === 'logged-in' ? 'block' : 'none' }}>
@@ -567,11 +566,12 @@ export default function Checkout() {
         ) : (
           <div className="checkout-container">
             <div>
+              {submitError && <div className="alert alert-danger py-2 mb-3" style={{ background: 'rgba(239,68,68,0.15)', border: '1px solid rgba(239,68,68,0.3)', color: '#ef4444', borderRadius: '8px', fontSize: '1.3rem' }}>{submitError}</div>}
               <div className="checkout-section">
                 <div className="section-header">
                   <div className="section-number">1</div>
                   <h2 className="section-title">LOGIN</h2>
-                  <a href="#" className="section-action" onClick={(e) => { e.preventDefault(); setMode('guest'); }}>CHANGE</a>
+                  {!isLoggedIn && <a href="#" className="section-action" onClick={(e) => { e.preventDefault(); setMode('guest'); }}>CHANGE</a>}
                 </div>
                 <div className="login-info">
                   <div className="login-details">
@@ -620,27 +620,6 @@ export default function Checkout() {
               </div>
               <div className="checkout-section">
                 <div className="section-header">
-                  <div className="section-number">3</div>
-                  <h2 className="section-title">SHIPPING OPTIONS</h2>
-                </div>
-                <div className="delivery-options">
-                  {shippingOptions.map((option) => (
-                    <div key={option.id} className={`delivery-option${selectedShipping === option.id ? ' active' : ''}`} onClick={() => setSelectedShipping(option.id)}>
-                      <div className="d-flex align-items-center gap-3 w-100">
-                        <input type="radio" name="logged-in-delivery" checked={selectedShipping === option.id} readOnly />
-                        <label className="delivery-label flex-grow-1">
-                          <span className="delivery-name">{option.name}</span>
-                          <span className="delivery-desc">{option.delivery}</span>
-                        </label>
-                        <span className="delivery-price">{formatCurrency(option.price)}</span>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-              <div className="checkout-section">
-                <div className="section-header">
-                  <div className="section-number">4</div>
                   <h2 className="section-title">ORDER SUMMARY</h2>
                 </div>
                 {items.map((item) => (
@@ -674,18 +653,19 @@ export default function Checkout() {
                 <h3 className="price-section-title">PRICE DETAILS</h3>
                 <div className="price-line"><span className="price-label">Price ({items.length} {items.length === 1 ? 'item' : 'items'})</span><span className="price-value">{formatCurrency(subtotal)}</span></div>
                 <div className="price-line"><span className="price-label">Discount</span><span className="price-value discount">-{formatCurrency(0)}</span></div>
-                <div className="price-line"><span className="price-label">Delivery ({loggedInShippingOption.name})</span><span className="price-value">{formatCurrency(loggedInShipping)}</span></div>
+                <div className="price-line"><span className="price-label">Shipping</span><span className="price-value" style={{ color: '#22C55E', fontWeight: 600 }}>Free Shipping</span></div>
                 <div className="price-total"><span className="price-total-label">Total Amount</span><span className="price-total-value">{formatCurrency(loggedInTotal)}</span></div>
                 <button
+                  type="button"
                   className="confirm-btn"
                   onClick={() => handleComplete({
                     total: loggedInTotal,
                     subtotal,
-                    shipping: loggedInShipping,
+                    shipping: 0,
                     tax: 0,
                     paymentMethod: 'Razorpay',
                     paymentBrand: 'Razorpay',
-                    shippingMethod: loggedInShippingOption.name,
+                    shippingMethod: '',
                     email: user?.email,
                     phone: selectedAddress?.phone || '',
                     address: selectedAddress?.line1 || '',

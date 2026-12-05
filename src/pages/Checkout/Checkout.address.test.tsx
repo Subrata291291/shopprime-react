@@ -88,4 +88,21 @@ describe('Checkout address deletion', () => {
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Network Error');
   });
+
+
+  it('does not show Guest User toggle for authenticated customer', async () => {
+    authState.isLoggedIn = true;
+    render(<MemoryRouter><Checkout /></MemoryRouter>);
+    await screen.findByText(/Line 1/);
+    expect(screen.queryByRole('button', { name: /guest user/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /logged-in user/i })).not.toBeInTheDocument();
+  });
+
+  it('shows guest/login choice for unauthenticated visitor', async () => {
+    authState.isLoggedIn = false;
+    render(<MemoryRouter><Checkout /></MemoryRouter>);
+    await screen.findByText(/GUEST CHECKOUT/i);
+    expect(screen.getByRole('button', { name: /guest user/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /logged-in user/i })).toBeInTheDocument();
+  });
 });

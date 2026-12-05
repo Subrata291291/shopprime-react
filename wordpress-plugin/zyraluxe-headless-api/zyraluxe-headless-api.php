@@ -1,4 +1,4 @@
-<?php
+﻿<?php
 /**
  * Plugin Name: Zyra Luxe Headless API
  * Description: Headless authentication, customer data, WooCommerce checkout, and booking/order endpoints for the Zyra Luxe React storefront.
@@ -136,6 +136,16 @@ final class Zyra_Luxe_Headless_API {
             'callback' => [__CLASS__, 'save_address'],
             'permission_callback' => [__CLASS__, 'require_user'],
         ]);
+        register_rest_route(self::NAMESPACE, '/customer/profile', [
+            'methods' => WP_REST_Server::EDITABLE,
+            'callback' => [__CLASS__, 'update_profile'],
+            'permission_callback' => [__CLASS__, 'require_user'],
+        ]);
+        register_rest_route(self::NAMESPACE, '/customer/password', [
+            'methods' => WP_REST_Server::CREATABLE,
+            'callback' => [__CLASS__, 'change_password'],
+            'permission_callback' => [__CLASS__, 'require_user'],
+        ]);
         register_rest_route(self::NAMESPACE, '/customer/addresses', [
             'methods' => WP_REST_Server::READABLE,
             'callback' => [__CLASS__, 'get_addresses'],
@@ -220,6 +230,21 @@ final class Zyra_Luxe_Headless_API {
 
     private static function error(string $message, int $status = 400, string $code = 'zyra_api_error'): WP_Error {
         return new WP_Error($code, $message, ['status' => $status]);
+    }
+
+    private static function require_woocommerce() {
+        $required_functions = ['wc_create_order', 'wc_get_order', 'wc_get_orders', 'wc_get_product'];
+        foreach ($required_functions as $function_name) {
+            if (!function_exists($function_name)) {
+                return self::error('WooCommerce is currently unavailable. Please try again later.', 503, 'zyra_woocommerce_unavailable');
+            }
+        }
+
+        if (!class_exists('WC_Order')) {
+            return self::error('WooCommerce is currently unavailable. Please try again later.', 503, 'zyra_woocommerce_unavailable');
+        }
+
+        return null;
     }
 
     private static function body(WP_REST_Request $request): array {
@@ -438,13 +463,6 @@ final class Zyra_Luxe_Headless_API {
         return ['success' => true, 'message' => 'If the account exists, a password reset email has been sent.'];
     }
 
-    private static function require_woocommerce() {
-        if (!class_exists('WooCommerce') || !function_exists('wc_get_product')) {
-            return self::error('WooCommerce must be active.', 503);
-        }
-        return null;
-    }
-
     private static function address(array $source): array {
         return [
             'first_name' => sanitize_text_field((string) ($source['first_name'] ?? '')),
@@ -502,20 +520,9 @@ final class Zyra_Luxe_Headless_API {
         $payment_title = sanitize_text_field((string) ($body['payment_method_title'] ?? 'Pay by Razorpay'));
         $order->set_payment_method($payment_method);
         $order->set_payment_method_title($payment_title);
-        $shipping_methods = [
-            'Xpressbees Surface' => 118.36,
-            'Xpressbees Air' => 147.36,
-            'Delhivery Surface' => 131.36,
-            'Delhivery Air' => 164.36,
-            'Blue Dart Air' => 215.25,
-        ];
-        $shipping_method = sanitize_text_field((string) ($body['shipping_method'] ?? 'Xpressbees Surface'));
-        $shipping_cost = isset($shipping_methods[$shipping_method]) ? (float) $shipping_methods[$shipping_method] : $shipping_methods['Xpressbees Surface'];
-        $shipping_item = new WC_Order_Item_Shipping();
-        $shipping_item->set_method_title($shipping_method);
-        $shipping_item->set_method_id(sanitize_title($shipping_method));
-        $shipping_item->set_total($shipping_cost);
-        $order->add_item($shipping_item);
+        // Shipping-rate selection is intentionally disabled (Shiprocket postponed).
+        // Do not accept browser-submitted shipping amounts/methods; no fabricated shipping charge is added.
+
         $order->calculate_totals();
         $order->update_meta_data('_zyra_headless_source', 'react');
         $order->update_meta_data('_zyra_headless_payment_token', self::random_token(32));
@@ -578,9 +585,13 @@ final class Zyra_Luxe_Headless_API {
             'shipping_total' => $order->get_shipping_total(),
             'date_created' => $order->get_date_created() ? $order->get_date_created()->date('c') : '',
             'date_modified' => $order->get_date_modified() ? $order->get_date_modified()->date('c') : '',
+            'date_paid' => $order->get_date_paid() ? $order->get_date_paid()->date('c') : '',
             'line_items' => $line_items,
             'currency' => $order->get_currency(),
             'payment_url' => $order->get_checkout_payment_url(),
+            'payment_method' => (string) $order->get_payment_method(),
+            'payment_method_title' => (string) $order->get_payment_method_title(),
+            'transaction_id' => (string) $order->get_transaction_id(),
         ];
         if ($include_payment_token) $response['payment_token'] = (string) $order->get_meta('_zyra_headless_payment_token');
         if ($include_guest_token) {
@@ -595,11 +606,24 @@ final class Zyra_Luxe_Headless_API {
     private static function payment_order(WP_REST_Request $request) {
         $body = self::body($request);
         $order = wc_get_order(absint($body['order_id'] ?? 0));
-        $token = (string) ($body['payment_token'] ?? '');
-        if (!$order || !$token || !hash_equals((string) $order->get_meta('_zyra_headless_payment_token'), $token)) {
+        if (!$order) {
             return self::error('Invalid payment order.', 403);
         }
-        return [$order, $body];
+
+        $token = (string) ($body['payment_token'] ?? '');
+        $token_valid = $token !== '' && hash_equals((string) $order->get_meta('_zyra_headless_payment_token'), $token);
+        if ($token_valid) {
+            return [$order, $body];
+        }
+
+        // Authenticated owner fallback (for My Account "Pay Now" on existing pending orders).
+        // Never allow unauthenticated order-id-only access.
+        $user = self::user_from_token();
+        if ($user instanceof WP_User && self::order_belongs_to_user($order, $user)) {
+            return [$order, $body];
+        }
+
+        return self::error('Invalid payment order.', 403);
     }
 
     private static function razorpay_credentials(): array {
@@ -975,14 +999,14 @@ final class Zyra_Luxe_Headless_API {
             self::orders_for_user($user),
             static fn(WC_Order $order): bool => self::order_belongs_to_user($order, $user)
         ));
-        return array_map([__CLASS__, 'order_response'], $orders);
+        return array_map(static function (WC_Order $order): array { return self::order_response($order, true, false); }, $orders);
     }
 
     public static function order(WP_REST_Request $request) {
         $user = self::user_from_token();
         $order = wc_get_order(absint($request['id']));
         if (!$order || !self::order_belongs_to_user($order, $user)) return self::error('Order not found.', 404);
-        return self::order_response($order);
+        return self::order_response($order, true, false);
     }
 
     public static function guest_order(WP_REST_Request $request) {
@@ -1023,7 +1047,21 @@ final class Zyra_Luxe_Headless_API {
         foreach (array_merge($orders, $email_orders) as $order) {
             $orders_by_id[$order->get_id()] = $order;
         }
-        usort($orders_by_id, static fn(WC_Order $left, WC_Order $right): int => $right->get_date_created()->getTimestamp() <=> $left->get_date_created()->getTimestamp());
+        usort($orders_by_id, static function (WC_Order $left, WC_Order $right): int {
+            $left_date = $left->get_date_created();
+            $right_date = $right->get_date_created();
+            $left_ts = $left_date ? (int) $left_date->getTimestamp() : null;
+            $right_ts = $right_date ? (int) $right_date->getTimestamp() : null;
+
+            if ($left_ts !== $right_ts) {
+                // Null/invalid dates sort after valid dates; valid dates sort newest first.
+                if ($left_ts === null) return 1;
+                if ($right_ts === null) return -1;
+                return $right_ts <=> $left_ts;
+            }
+
+            return (int) $right->get_id() <=> (int) $left->get_id();
+        });
         return array_slice($orders_by_id, 0, 50);
     }
 
@@ -1142,6 +1180,72 @@ final class Zyra_Luxe_Headless_API {
         if (is_array($default_billing)) $customer->set_billing($map($default_billing));
         if (is_array($default_shipping)) $customer->set_shipping($map($default_shipping));
         $customer->save();
+    }
+
+    public static function update_profile(WP_REST_Request $request) {
+        $user = self::user_from_token();
+        if (!$user) return self::error('Authentication required.', 401, 'zyra_auth_required');
+
+        $body = self::body($request);
+        $name = sanitize_text_field((string) ($body['name'] ?? $body['first_name'] ?? ''));
+        $name = trim(preg_replace('/\s+/', ' ', $name));
+        if ($name === '' || strlen($name) < 2 || strlen($name) > 60) {
+            return self::error('Please enter a valid name (2-60 characters).', 400, 'zyra_invalid_name');
+        }
+
+        $parts = preg_split('/\s+/', $name, 2);
+        $first_name = sanitize_text_field($parts[0] ?? $name);
+        $last_name = sanitize_text_field($parts[1] ?? '');
+
+        wp_update_user([
+            'ID' => $user->ID,
+            'display_name' => $name,
+            'first_name' => $first_name,
+            'last_name' => $last_name,
+        ]);
+
+        if (function_exists('wc_get_customer')) {
+            $customer = new WC_Customer($user->ID);
+            $customer->set_first_name($first_name);
+            $customer->set_last_name($last_name);
+            $customer->set_display_name($name);
+            $customer->save();
+        }
+
+        $updated = get_user_by('id', $user->ID);
+        return self::user_response($updated ?: $user, '');
+    }
+
+    public static function change_password(WP_REST_Request $request) {
+        $user = self::user_from_token();
+        if (!$user) return self::error('Authentication required.', 401, 'zyra_auth_required');
+
+        $body = self::body($request);
+        $current = (string) ($body['current_password'] ?? '');
+        $new = (string) ($body['new_password'] ?? '');
+        $confirm = (string) ($body['confirm_password'] ?? '');
+
+        if ($current === '' || $new === '' || $confirm === '') {
+            return self::error('Current password, new password, and confirmation are required.', 400, 'zyra_password_invalid');
+        }
+        if (!wp_check_password($current, $user->user_pass, $user->ID)) {
+            return self::error('Current password is incorrect.', 403, 'zyra_password_incorrect');
+        }
+        if (strlen($new) < 8) {
+            return self::error('New password must be at least 8 characters.', 400, 'zyra_password_weak');
+        }
+        if (hash_equals($new, $current)) {
+            return self::error('New password must be different from current password.', 400, 'zyra_password_same');
+        }
+        if (!hash_equals($new, $confirm)) {
+            return self::error('New password and confirmation do not match.', 400, 'zyra_password_mismatch');
+        }
+
+        wp_set_password($new, $user->ID);
+        // Re-issue token so the current session remains usable after password change.
+        $token = self::issue_token($user->ID);
+        $fresh = get_user_by('id', $user->ID);
+        return self::user_response($fresh ?: $user, $token);
     }
 
     public static function get_address() {

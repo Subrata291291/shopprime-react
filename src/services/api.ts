@@ -60,6 +60,16 @@ export const api = {
     return wpService.getCurrentUser();
   },
 
+  updateProfile: async (name: string) => {
+    if (isMockMode()) return { token: 'mock-token', user: mockUser };
+    return wpService.updateProfile(name);
+  },
+
+  changePassword: async (currentPassword: string, newPassword: string, confirmPassword: string) => {
+    if (isMockMode()) return { token: 'mock-token', user: mockUser };
+    return wpService.changePassword(currentPassword, newPassword, confirmPassword);
+  },
+
   logout: async (): Promise<void> => {
     if (isMockMode()) return delay(undefined);
     await wpService.logout();
@@ -113,7 +123,7 @@ export const api = {
           city: orderData.city ?? 'City',
           country: orderData.country ?? 'United States',
         },
-        status: orderData.status ?? 'Ordered',
+        status: orderData.status ?? 'Payment Pending',
         items: Array.isArray(orderData.items) ? orderData.items.map(normalizeItem) : [],
         lastSeenPlace: 'Order received at warehouse',
         lastSeenTime: 'Just now',
@@ -132,12 +142,12 @@ export const api = {
     return wpService.createOrder(orderData);
   },
 
-  createRazorpayOrder: async (orderId: number, paymentToken: string) => {
+  createRazorpayOrder: async (orderId: number, paymentToken?: string) => {
     if (isMockMode() || !isWpConfigured()) throw new Error('Razorpay is unavailable without the live Zyraluxe API.');
     return wpService.createRazorpayOrder(orderId, paymentToken);
   },
 
-  verifyRazorpayPayment: async (orderId: number, paymentToken: string, payment: any) => {
+  verifyRazorpayPayment: async (orderId: number, paymentToken: string | undefined, payment: any) => {
     if (isMockMode() || !isWpConfigured()) throw new Error('Razorpay is unavailable without the live Zyraluxe API.');
     return wpService.verifyRazorpayPayment(orderId, paymentToken, payment);
   },

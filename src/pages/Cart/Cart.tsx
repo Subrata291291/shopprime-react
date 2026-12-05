@@ -59,8 +59,7 @@ export default function Cart() {
       recommendSwiper.current = null;
     };
   }, [recommended]);
-  const shipping: number = 0;
-  const total = subtotal + shipping;
+  const total = subtotal;
 
   if (itemCount === 0) {
     return (
@@ -130,12 +129,9 @@ export default function Cart() {
               <strong>{formatCurrency(subtotal)}</strong>
             </div>
             <div className="summary-row">
-              <span>Shipping</span>
-              <strong>{shipping === 0 ? 'FREE' : formatCurrency(shipping)}</strong>
-            </div>
-            <div className="summary-row shipping-note-row">
-              <span className="shipping-note">Xpressbees Surface ( Delivery by Sep 15, 2026 )</span>
-            </div>
+                <span>Shipping</span>
+                <strong style={{ color: '#22C55E' }}>Free Shipping</strong>
+              </div>
           </div>
 
           <div className="summary-total">
