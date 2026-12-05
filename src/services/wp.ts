@@ -353,6 +353,9 @@ export const wpService = {
     const tax = Number.parseFloat(String(o?.total_tax ?? '0'));
     const shippingTotal = Number.parseFloat(String(o?.shipping_total ?? '0'));
     const currency = String(o?.currency || 'INR');
+    const hasShipping = o?.shipping_total !== undefined && o?.shipping_total !== null && o?.shipping_total !== '';
+    const hasTax = o?.total_tax !== undefined && o?.total_tax !== null && o?.total_tax !== '';
+    const hasTotal = o?.total !== undefined && o?.total !== null && o?.total !== '';
     return {
       id: o?.number ? `#${o.number}` : String(o?.id ?? ''),
       orderId: o?.id,
@@ -360,10 +363,9 @@ export const wpService = {
       date: created && !Number.isNaN(created.getTime())
         ? created.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
         : '',
-      total: Number.isFinite(total) ? total : 0,
-      subtotal: Number.isFinite(total - tax) ? total - tax : 0,
-      shipping: Number.isFinite(shippingTotal) && shippingTotal > 0 ? shippingTotal : 'FREE',
-      tax: Number.isFinite(tax) ? tax : 0,
+      total: hasTotal && Number.isFinite(total) ? total : 0,
+      shipping: hasShipping && Number.isFinite(shippingTotal) ? shippingTotal : undefined,
+      tax: hasTax && Number.isFinite(tax) ? tax : undefined,
       currency,
       status,
       rawStatus: String(o?.status || ''),
@@ -372,9 +374,10 @@ export const wpService = {
         id: li.product_id,
         name: li.name,
         image: li.image?.src || '',
-        qty: li.quantity,
+        qty: Number(li.quantity) || 0,
         variant: li.meta_data?.find((m: any) => m.key === 'Color')?.value || li.meta_data?.find((m: any) => m.key === 'Size')?.value || '',
-        price: Number.parseFloat(String(li.price ?? li.total ?? '0')) || 0,
+        price: Number.parseFloat(String(li.price ?? '0')),
+        lineTotal: li.total !== undefined ? Number.parseFloat(String(li.total)) : undefined,
       })) : [],
       // No synthetic tracking timeline is fabricated from guessed facility events.
       activity: [],

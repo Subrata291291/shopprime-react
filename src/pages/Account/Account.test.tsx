@@ -76,7 +76,7 @@ describe('Account page', () => {
   it('renders real profile data and removes fake/duplicate account claims', async () => {
     renderAccount();
 
-    (await screen.findAllByText('Customer ID')).length;
+    await screen.findAllByText('Customer ID');
     expect(screen.getAllByText('Asha Roy').length).toBeGreaterThan(0);
     expect(screen.getAllByText('asha@example.com').length).toBeGreaterThan(0);
     expect(screen.getAllByText('7').length).toBeGreaterThan(0);
@@ -117,7 +117,7 @@ describe('Account page', () => {
 
   it('logs out using existing auth flow', async () => {
     renderAccount();
-    (await screen.findAllByText('Customer ID')).length;
+    await screen.findAllByText('Customer ID');
     fireEvent.click(screen.getAllByRole('button', { name: /logout/i })[0]);
     expect(logoutMock).toHaveBeenCalled();
     expect(navigateMock).toHaveBeenCalledWith('/');
@@ -137,7 +137,7 @@ describe('Account page', () => {
 
   it('settings shows real account/app info and no notification toggles', async () => {
     renderAccount();
-    (await screen.findAllByText('Customer ID')).length;
+    await screen.findAllByText('Customer ID');
 
     fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
 
@@ -163,7 +163,7 @@ describe('Account page', () => {
     vi.mocked(api.setDefaultAddress).mockResolvedValue([] as any);
 
     renderAccount();
-    (await screen.findAllByText('Customer ID')).length;
+    await screen.findAllByText('Customer ID');
     fireEvent.click(screen.getByRole('button', { name: 'Addresses' }));
 
     const editButtons = await screen.findAllByRole('button', { name: 'Edit' });
@@ -184,7 +184,7 @@ describe('Account page', () => {
     ] as any);
     vi.mocked(api.deleteAddress).mockResolvedValue([] as any);
     renderAccount();
-    (await screen.findAllByText('Customer ID')).length;
+    await screen.findAllByText('Customer ID');
 
     fireEvent.click(screen.getByRole('button', { name: 'Addresses' }));
     const removeButtons = await screen.findAllByLabelText('Remove address');
@@ -215,7 +215,7 @@ describe('Account page', () => {
     ] as any);
     vi.mocked(api.deleteAddress).mockResolvedValue([] as any);
     renderAccount();
-    (await screen.findAllByText('Customer ID')).length;
+    await screen.findAllByText('Customer ID');
 
     fireEvent.click(screen.getByRole('button', { name: 'Addresses' }));
     const removeButtons = await screen.findAllByLabelText('Remove address');
@@ -240,6 +240,7 @@ describe('Account page', () => {
     });
   });
 });
+
 
 
 

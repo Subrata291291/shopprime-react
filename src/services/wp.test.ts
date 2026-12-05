@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { wpProductToProduct } from './wp';
+﻿import { describe, expect, it } from 'vitest';
+import { wpProductToProduct, wpService } from './wp';
 
 describe('wpProductToProduct', () => {
   it('maps Store API minor-unit prices, currency metadata, and media', () => {
@@ -52,5 +52,39 @@ describe('wpProductToProduct', () => {
     expect(product.price).toBe(499);
     expect(product.currencyCode).toBeUndefined();
     expect(product.currencyMinorUnit).toBeUndefined();
+  });
+});
+
+describe('wpService.mapWpOrder', () => {
+  it('maps real Woo order fields without fabricating tracking/shipping', () => {
+    const order = wpService.mapWpOrder({
+      id: 55,
+      number: '55',
+      status: 'processing',
+      total: '1500.00',
+      total_tax: '100.00',
+      shipping_total: '0.00',
+      currency: 'INR',
+      date_created: '2026-03-01T10:00:00Z',
+      line_items: [
+        { product_id: 9, name: 'Ring', quantity: 2, price: '700.00', image: { src: 'https://img.test/ring.jpg' }, meta_data: [{ key: 'Color', value: 'Gold' }] },
+      ],
+    });
+
+    expect(order.id).toBe('#55');
+    expect(order.status).toBe('Ordered');
+    expect(order.total).toBe(1500);
+    expect(order.tax).toBe(100);
+    expect(order.shipping).toBe(0);
+    expect(order.currency).toBe('INR');
+    expect(order.activity).toEqual([]);
+    expect(order.lastSeenPlace).toBe('');
+    expect(order.items[0]).toMatchObject({ name: 'Ring', image: 'https://img.test/ring.jpg', qty: 2, variant: 'Gold' });
+  });
+
+  it('keeps missing totals/shipping unknown instead of faking them', () => {
+    const order = wpService.mapWpOrder({ id: 1, number: '1', status: 'pending', total: '100.00', currency: 'INR', line_items: [] });
+    expect(order.shipping).toBeUndefined();
+    expect(order.tax).toBeUndefined();
   });
 });

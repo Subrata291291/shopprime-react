@@ -2,24 +2,27 @@ import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { api } from '../../services/api';
 import { formatCurrency } from '../../utils/currency';
-import ActivityLogItem from '../../components/ui/ActivityLogItem';
 import { useAuth } from '../../context/AuthContext';
 import type { Order } from '../../services/api';
+import './TrackOrder.css';
 
-
-/* Step config matching the 4-step HTML layout */
 const STEP_DEFS = [
-  { label: 'Ordered',    icon: 'bi-check-lg',    status: 'Ordered'    },
-  { label: 'Shipped',    icon: 'bi-truck',        status: 'Shipped'    },
-  { label: 'In Transit', icon: 'bi-box-seam',     status: 'In Transit' },
-  { label: 'Delivered',  icon: 'bi-house-door',   status: 'Delivered'  },
-];
+  { label: 'Ordered', icon: 'bi-check-lg', status: 'Ordered' },
+  { label: 'Shipped', icon: 'bi-truck', status: 'Shipped' },
+  { label: 'In Transit', icon: 'bi-box-seam', status: 'In Transit' },
+  { label: 'Delivered', icon: 'bi-house-door', status: 'Delivered' },
+] as const;
 
 const STATUS_RANK: Record<string, number> = {
-  Ordered: 0, Shipped: 1, 'In Transit': 2, Delivered: 3,
+  Ordered: 0,
+  Shipped: 1,
+  'In Transit': 2,
+  Delivered: 3,
 };
 
-import './TrackOrder.css';
+function money(value: unknown, currency?: string): string {
+  return typeof value === 'number' && Number.isFinite(value) ? formatCurrency(value, currency || 'INR') : '—';
+}
 
 export default function TrackOrder() {
   const [searchParams] = useSearchParams();
@@ -27,6 +30,7 @@ export default function TrackOrder() {
   const { isLoggedIn } = useAuth();
   const [order, setOrder] = useState<Order | null>(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
 
   useEffect(() => {
     let cancelled = false;
@@ -41,9 +45,12 @@ export default function TrackOrder() {
     };
 
     const load = async () => {
+      setLoading(true);
+      setError('');
       const stored = fallbackOrder();
       if (!orderId) {
         if (stored) setOrder(stored);
+        else setError('No order selected.');
         setLoading(false);
         return;
       }
@@ -59,8 +66,9 @@ export default function TrackOrder() {
           }
         }
 
+        // Guest access requires secure token (stored only in the current session after checkout).
         const token = (stored as any)?.guestOrderToken;
-        if (stored && stored.id === orderId && token) {
+        if (stored && String(stored.id) === String(orderId) && token) {
           const guest = await api.getGuestOrder(orderId, String(token));
           if (cancelled) return;
           if (guest) {
@@ -70,72 +78,65 @@ export default function TrackOrder() {
           }
         }
 
-        if (!cancelled && stored && stored.id === orderId) setOrder(stored);
+        if (!cancelled) {
+          if (stored && String(stored.id) === String(orderId)) setOrder(stored);
+          else setError('Order not found or access is not available for this order.');
+        }
       } catch {
-        if (!cancelled && stored && stored.id === orderId) setOrder(stored);
+        if (!cancelled) {
+          if (stored && String(stored.id) === String(orderId)) setOrder(stored);
+          else setError('Could not load this order right now.');
+        }
       } finally {
         if (!cancelled) setLoading(false);
       }
     };
 
     void load();
-    return () => {
-      cancelled = true;
-    };
+    return () => { cancelled = true; };
   }, [orderId, isLoggedIn]);
 
   if (loading) {
-    return (
-      <div className="container page-message">
-        <p>Loading order details…</p>
-      </div>
-    );
+    return <div className="container page-message"><p>Loading order details…</p></div>;
   }
 
   if (!order) {
     return (
       <div className="container page-message">
-        <p>Order not found.</p>
+        <p>{error || 'Order not found.'}</p>
+        <Link to="/my-account" className="db-btn-outline" style={{ display: 'inline-block', marginTop: '1rem' }}>Go to My Account</Link>
       </div>
     );
   }
 
-  const currentRank = STATUS_RANK[order.status] ?? 0;
-
-  /* Dynamic step dates from activity or order date */
-  const stepDates = [
-    order.activity?.[0]?.time?.split(':')[0]?.trim() || order.date,
-    order.activity?.[1]?.time?.split(':')[0]?.trim() || 'Pending',
-    currentRank >= 2 ? 'Today' : 'Pending',
-    currentRank >= 3 ? 'Delivered' : 'Pending',
-  ];
+  const status = String(order.status || 'Ordered');
+  const currentRank = STATUS_RANK[status] ?? 0;
+  const isCancelled = status.toLowerCase() === 'cancelled';
+  const currency = (order as any).currency || 'INR';
 
   return (
     <div className="container to-page">
+      <nav className="to-breadcrumb" aria-label="breadcrumb">
+        <Link to="/">Home</Link>
+        <i className="bi bi-chevron-right" />
+        <span>Track Order</span>
+      </nav>
 
-        {/* Breadcrumb */}
-        <nav className="to-breadcrumb" aria-label="breadcrumb">
-          <Link to="/">Home</Link>
-          <i className="bi bi-chevron-right" />
-          <span>Track Order</span>
-        </nav>
-
-        {/* Title row */}
-        <div className="to-title-row">
-          <div>
-            <h1>Track Your Order</h1>
-            <div className="to-order-meta">
-              <span className="to-order-id-badge">Order ID: {String(order.id).startsWith('#') ? order.id : `#${order.id}`}</span>
-              <span className="to-order-date">Order Date: {order.date}</span>
-            </div>
-          </div>
-          <div className="to-est-delivery">
-            <div className="to-est-label">Estimated Delivery</div>
-            <div className="to-est-date">{order.estimatedDelivery}</div>
+      <div className="to-title-row">
+        <div>
+          <h1>Track Your Order</h1>
+          <div className="to-order-meta">
+            <span className="to-order-id-badge">Order ID: {String(order.id).startsWith('#') ? order.id : `#${order.id}`}</span>
+            <span className="to-order-date">Order Date: {order.date || '—'}</span>
           </div>
         </div>
+        <div className="to-est-delivery">
+          <div className="to-est-label">Current Status</div>
+          <div className="to-est-date">{status}</div>
+        </div>
+      </div>
 
-        {/* Progress tracker card */}
+      {!isCancelled && (
         <div className="to-tracker-card">
           <div className="to-steps" style={{ '--progress-width': `${currentRank * 25 + 12.5}%`, '--progress-height': `calc(${currentRank * 25 + 12.5}% - 1.2rem)` } as React.CSSProperties}>
             {STEP_DEFS.map((step, idx) => {
@@ -143,136 +144,103 @@ export default function TrackOrder() {
               let iconClass = 'pending';
               if (rank < currentRank) iconClass = 'done';
               else if (rank === currentRank) iconClass = 'active';
-
-              const dateHighlight = rank === currentRank;
               const labelPending = rank > currentRank;
-
               return (
                 <div key={step.label} className="to-step">
                   <div className={`to-step-icon ${iconClass}`}>
                     <i className={`bi ${step.icon}`} />
                   </div>
-                  <div className={`to-step-label${labelPending ? ' pending-text' : ''}`}>
-                    {step.label}
-                  </div>
-                  <div className={`to-step-date${dateHighlight ? ' highlight' : ''}`}>
-                    {rank > currentRank ? 'Pending' : stepDates[idx]}
+                  <div className={`to-step-label${labelPending ? ' pending-text' : ''}`}>{step.label}</div>
+                  <div className={`to-step-date${rank === currentRank ? ' highlight' : ''}`}>
+                    {rank === currentRank ? 'Current' : rank < currentRank ? 'Completed' : 'Pending'}
                   </div>
                 </div>
               );
             })}
           </div>
         </div>
+      )}
 
-        {/* Two-column layout */}
-        <div className="to-layout">
-
-          {/* LEFT: Map + Activity */}
-          <div className="to-map-card">
-            <div className="to-map-header">
-              <div className="to-map-title">
-                <i className="bi bi-geo-alt-fill" />
-                Arriving Today
-              </div>
-              <span className="to-on-schedule">On Schedule</span>
+      <div className="to-layout">
+        <div className="to-map-card">
+          <div className="to-map-header">
+            <div className="to-map-title">
+              <i className="bi bi-box-seam" />
+              Order Status
             </div>
+            <span className="to-on-schedule">{status}</span>
+          </div>
 
-            {/* Map visual */}
-            <div className="to-map-visual">
-              {/* Decorative road lines */}
-              <div className="to-road-h" style={{ top: '30%' }} />
-              <div className="to-road-h" style={{ top: '55%' }} />
-              <div className="to-road-h" style={{ top: '78%' }} />
-              <div className="to-road-v" style={{ left: '20%' }} />
-              <div className="to-road-v" style={{ left: '50%' }} />
-              <div className="to-road-v" style={{ left: '75%' }} />
+          <div className="to-activity" style={{ padding: '2rem' }}>
+            <div className="to-activity-title">Status summary</div>
+            <div className="db-order-card-status-row" style={{ marginBottom: '1rem' }}>
+              <span className={`db-status-badge ${String(status).toLowerCase().replace(/\s+/g, '-')}`}>{status.toLowerCase()}</span>
+            </div>
+            <p style={{ color: '#9aa8b8', margin: 0, lineHeight: 1.7 }}>
+              {isCancelled
+                ? 'This order has been cancelled.'
+                : 'Detailed carrier tracking events are not available for this order yet. The status shown above reflects the current order status from the store.'}
+            </p>
+            {(order as any).lastSeenTime ? (
+              <p style={{ color: '#9aa8b8', marginTop: '1rem', marginBottom: 0 }}>Last updated: {(order as any).lastSeenTime}</p>
+            ) : null}
+          </div>
+        </div>
 
-              {/* Route line */}
-              <div className="to-map-route" />
+        <div className="to-sidebar">
+          <div className="to-card">
+            <div className="to-card-title">In This Order</div>
 
-              {/* Pin marker */}
-              <div className="to-map-pin">
-                <div className="to-map-pin-dot">
-                  <i className="bi bi-geo-alt-fill" />
+            {(order.items || []).map((item: any, idx: number) => (
+              <div key={`${item.id}-${idx}`} className="to-ship-item">
+                <div className="to-ship-img">
+                  {item.image ? (
+                    <img src={item.image} alt={item.name || 'Product'} onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = 'none'; }} />
+                  ) : (
+                    <div style={{ width: '100%', height: '100%', display: 'grid', placeItems: 'center', background: '#1f2a37', color: '#9aa8b8', fontSize: '1.1rem' }}>No image</div>
+                  )}
                 </div>
-                <div className="to-map-pin-shadow" />
+                <div>
+                  <div className="to-ship-name">{item.name || 'Product'}</div>
+                  <div className="to-ship-meta">Qty: {item.qty ?? 0}{item.variant ? ` • ${item.variant}` : ''}</div>
+                  <div className="to-ship-meta to-ship-price-meta">
+                    {typeof item.price === 'number' ? money(item.price, currency) : '—'}
+                  </div>
+                </div>
               </div>
+            ))}
 
-              {/* Last seen label */}
-              <div className="to-map-last-seen">
-                <div className="to-last-seen-label">Last Seen</div>
-                <div className="to-last-seen-place">{order.lastSeenPlace}</div>
-                <div className="to-last-seen-time">{order.lastSeenTime}</div>
+            {typeof (order as any).tax === 'number' && (
+              <div className="to-price-line">
+                <span className="to-price-label">Tax</span>
+                <span className="to-price-val">{money((order as any).tax, currency)}</span>
               </div>
-            </div>
+            )}
+            {typeof order.shipping === 'number' && (
+              <div className="to-price-line">
+                <span className="to-price-label">Shipping</span>
+                <span className="to-price-val">{money(order.shipping, currency)}</span>
+              </div>
+            )}
 
-            {/* Activity Log */}
-            <div className="to-activity">
-              <div className="to-activity-title">Order Status</div>
-              {(order.activity && order.activity.length > 0) ? (
-                order.activity.map((item, i) => (
-                  <ActivityLogItem key={i} icon={item.icon} iconType={item.type} time={item.time} description={item.desc} />
-                ))
-              ) : (
-                <ActivityLogItem icon="bi-check-circle" iconType="primary" time={order.date || 'Order placed'} description={`Current status: ${order.status}`} />
-              )}
+            <div className="to-total-row">
+              <span className="to-total-label">Total</span>
+              <span className="to-total-val">{money(order.total, currency)}</span>
             </div>
           </div>
 
-          {/* RIGHT: Sidebar */}
-          <div className="to-sidebar">
-
-            {/* In This Shipment */}
-            <div className="to-card">
-              <div className="to-card-title">In This Shipment</div>
-
-              {order.items.map((item) => (
-                <div key={item.id} className="to-ship-item">
-                  <div className="to-ship-img">
-                    <img src={item.image} alt={item.name} />
-                  </div>
-                  <div>
-                    <div className="to-ship-name">{item.name}</div>
-                    <div className="to-ship-meta">Qty: {item.qty} &bull; {item.variant}</div>
-                    <div className="to-ship-meta to-ship-price-meta">
-                      {formatCurrency(item.price)}
-                    </div>
-                  </div>
-                </div>
-              ))}
-
-              <div className="to-price-line">
-                <span className="to-price-label">Subtotal</span>
-                <span className="to-price-val">{formatCurrency(order.subtotal ?? order.total ?? 0)}</span>
-              </div>
-              <div className="to-price-line">
-                <span className="to-price-label">Shipping</span>
-                <span className={`to-price-val${order.shipping === 'FREE' ? ' free' : ''}`}>
-                  {order.shipping === 'FREE' ? 'FREE' : formatCurrency(order.shipping as number)}
-                </span>
-              </div>
-
-              <div className="to-total-row">
-                <span className="to-total-label">Total</span>
-                <span className="to-total-val">{formatCurrency(order.total)}</span>
-              </div>
+          <div className="to-help-card">
+            <div className="to-help-title">
+              <i className="bi bi-question-circle-fill" />
+              Need Help?
             </div>
-
-            {/* Need Help */}
-            <div className="to-help-card">
-              <div className="to-help-title">
-                <i className="bi bi-question-circle-fill" />
-                Need Help?
-              </div>
-              <p className="to-help-text">
-                Encountering issues with your delivery or have a question about your order?
-                Our support team is here 24/7.
-              </p>
-              <a href="#" className="to-help-btn">Visit Help Center</a>
-            </div>
-
+            <p className="to-help-text">
+              If you need help with this order, contact store support with your order ID.
+            </p>
+            <Link to="/my-account" className="to-help-btn">Back to My Account</Link>
           </div>
         </div>
       </div>
+    </div>
   );
 }
