@@ -606,7 +606,8 @@ export const wpService = {
 
   async deleteAddress(id: string | number, replacementId?: string | number): Promise<any[]> {
     if (isMockMode()) return mockAddresses;
-    const { data } = await headlessApi.delete(`/customer/addresses/${encodeURIComponent(String(id))}`, { data: replacementId ? { replacement_id: replacementId } : {} });
+    const config = replacementId ? { data: { replacement_id: String(replacementId) } } : undefined;
+    const { data } = await headlessApi.delete(`/customer/addresses/${encodeURIComponent(String(id))}`, config);
     return Array.isArray(data?.addresses) ? data.addresses : [];
   },
 
