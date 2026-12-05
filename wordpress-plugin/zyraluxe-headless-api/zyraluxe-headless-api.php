@@ -655,6 +655,29 @@ final class Zyra_Luxe_Headless_API {
         $order->update_meta_data('_zyra_razorpay_processed_events', $processed);
     }
 
+    private static function razorpay_order_lock_name(int $order_id): string {
+        return 'zyra_rzp_order_' . $order_id;
+    }
+
+    private static function acquire_order_lock(int $order_id, int $timeout = 10) {
+        global $wpdb;
+        if (!isset($wpdb) || !is_object($wpdb) || !method_exists($wpdb, 'get_var')) {
+            return self::error('Payment lock unavailable.', 503);
+        }
+        $name = self::razorpay_order_lock_name($order_id);
+        $result = $wpdb->get_var($wpdb->prepare('SELECT GET_LOCK(%s, %d)', $name, $timeout));
+        if ((string) $result === '1') return true;
+        return self::error('Payment is being processed. Please retry.', 409);
+    }
+
+    private static function release_order_lock(int $order_id): void {
+        global $wpdb;
+        if (!isset($wpdb) || !is_object($wpdb) || !method_exists($wpdb, 'get_var')) return;
+        $name = self::razorpay_order_lock_name($order_id);
+        // RELEASE_LOCK releases only when owned by the current MySQL session/connection.
+        $wpdb->get_var($wpdb->prepare('SELECT RELEASE_LOCK(%s)', $name));
+    }
+
     public static function create_razorpay_order(WP_REST_Request $request) {
         $payment_order = self::payment_order($request);
         if (is_wp_error($payment_order)) return $payment_order;
@@ -664,23 +687,78 @@ final class Zyra_Luxe_Headless_API {
         $key_secret = (string) ($credentials['key_secret'] ?? '');
         if (!$key_id || !$key_secret) return self::error('Razorpay credentials are not configured.', 503);
 
-        if ($order->is_paid()) {
-            return self::error('Order is already paid.', 409);
-        }
+        $order_id = (int) $order->get_id();
+        $lock = self::acquire_order_lock($order_id);
+        if (is_wp_error($lock)) return $lock;
 
-        $amount = self::razorpay_amount_for_order($order);
-        $currency = (string) $order->get_currency();
-        $existing_razorpay_order_id = (string) $order->get_meta('_zyra_razorpay_order_id');
-        $existing_amount = (int) $order->get_meta('_zyra_razorpay_order_amount');
-        $existing_currency = (string) $order->get_meta('_zyra_razorpay_order_currency');
+        try {
+            // Re-fetch after lock to avoid stale paid/order state.
+            $order = wc_get_order($order_id);
+            if (!$order) return self::error('Invalid payment order.', 403);
 
-        // Idempotency: reuse existing Razorpay order for same unpaid WC order when amount/currency match.
-        if ($existing_razorpay_order_id !== '' && $existing_amount === $amount && $existing_currency === $currency) {
+            if ($order->is_paid()) {
+                return self::error('Order is already paid.', 409);
+            }
+
+            $amount = self::razorpay_amount_for_order($order);
+            $currency = (string) $order->get_currency();
+            $existing_razorpay_order_id = (string) $order->get_meta('_zyra_razorpay_order_id');
+            $existing_amount = (int) $order->get_meta('_zyra_razorpay_order_amount');
+            $existing_currency = (string) $order->get_meta('_zyra_razorpay_order_currency');
+
+            // Idempotency: reuse existing Razorpay order for same unpaid WC order when amount/currency match.
+            if ($existing_razorpay_order_id !== '' && $existing_amount === $amount && $existing_currency === $currency) {
+                return [
+                    'key' => $key_id,
+                    'order_id' => $existing_razorpay_order_id,
+                    'amount' => $amount,
+                    'currency' => $currency,
+                    'name' => get_bloginfo('name'),
+                    'description' => 'Order #' . $order->get_order_number(),
+                    'prefill' => [
+                        'name' => trim($order->get_billing_first_name() . ' ' . $order->get_billing_last_name()),
+                        'email' => $order->get_billing_email(),
+                        'contact' => $order->get_billing_phone(),
+                    ],
+                ];
+            }
+
+            // External call is held under lock to prevent duplicate remote Razorpay order creation.
+            $response = wp_remote_post('https://api.razorpay.com/v1/orders', [
+                'timeout' => 30,
+                'headers' => ['Authorization' => 'Basic ' . base64_encode($key_id . ':' . $key_secret)],
+                'body' => [
+                    'amount' => $amount,
+                    'currency' => $currency,
+                    'receipt' => 'wc-' . $order->get_id(),
+                    'notes[woocommerce_order_id]' => (string) $order->get_id(),
+                ],
+            ]);
+            if (is_wp_error($response)) return self::error('Could not create the Razorpay order.', 502);
+            $data = json_decode(wp_remote_retrieve_body($response), true);
+            if (wp_remote_retrieve_response_code($response) >= 300 || empty($data['id'])) {
+                return self::error((string) ($data['error']['description'] ?? 'Could not create the Razorpay order.'), 502);
+            }
+
+            // Re-fetch before save to reduce stale writes.
+            $order = wc_get_order($order_id);
+            if (!$order) return self::error('Invalid payment order.', 403);
+            if ($order->is_paid()) {
+                // Razorpay order may already exist remotely; do not overwrite with a new mapping.
+                return self::error('Order is already paid.', 409);
+            }
+
+            $razorpay_order_id = sanitize_text_field((string) $data['id']);
+            $order->update_meta_data('_zyra_razorpay_order_id', $razorpay_order_id);
+            $order->update_meta_data('_zyra_razorpay_order_amount', (int) ($data['amount'] ?? $amount));
+            $order->update_meta_data('_zyra_razorpay_order_currency', sanitize_text_field((string) ($data['currency'] ?? $currency)));
+            $order->save();
+
             return [
                 'key' => $key_id,
-                'order_id' => $existing_razorpay_order_id,
-                'amount' => $amount,
-                'currency' => $currency,
+                'order_id' => $razorpay_order_id,
+                'amount' => (int) ($data['amount'] ?? $amount),
+                'currency' => (string) ($data['currency'] ?? $currency),
                 'name' => get_bloginfo('name'),
                 'description' => 'Order #' . $order->get_order_number(),
                 'prefill' => [
@@ -689,41 +767,9 @@ final class Zyra_Luxe_Headless_API {
                     'contact' => $order->get_billing_phone(),
                 ],
             ];
+        } finally {
+            self::release_order_lock($order_id);
         }
-
-        $response = wp_remote_post('https://api.razorpay.com/v1/orders', [
-            'timeout' => 30,
-            'headers' => ['Authorization' => 'Basic ' . base64_encode($key_id . ':' . $key_secret)],
-            'body' => [
-                'amount' => $amount,
-                'currency' => $currency,
-                'receipt' => 'wc-' . $order->get_id(),
-                'notes[woocommerce_order_id]' => (string) $order->get_id(),
-            ],
-        ]);
-        if (is_wp_error($response)) return self::error('Could not create the Razorpay order.', 502);
-        $data = json_decode(wp_remote_retrieve_body($response), true);
-        if (wp_remote_retrieve_response_code($response) >= 300 || empty($data['id'])) {
-            return self::error((string) ($data['error']['description'] ?? 'Could not create the Razorpay order.'), 502);
-        }
-        $razorpay_order_id = sanitize_text_field((string) $data['id']);
-        $order->update_meta_data('_zyra_razorpay_order_id', $razorpay_order_id);
-        $order->update_meta_data('_zyra_razorpay_order_amount', (int) ($data['amount'] ?? $amount));
-        $order->update_meta_data('_zyra_razorpay_order_currency', sanitize_text_field((string) ($data['currency'] ?? $currency)));
-        $order->save();
-        return [
-            'key' => $key_id,
-            'order_id' => $razorpay_order_id,
-            'amount' => (int) ($data['amount'] ?? $amount),
-            'currency' => (string) ($data['currency'] ?? $currency),
-            'name' => get_bloginfo('name'),
-            'description' => 'Order #' . $order->get_order_number(),
-            'prefill' => [
-                'name' => trim($order->get_billing_first_name() . ' ' . $order->get_billing_last_name()),
-                'email' => $order->get_billing_email(),
-                'contact' => $order->get_billing_phone(),
-            ],
-        ];
     }
 
     public static function verify_razorpay_payment(WP_REST_Request $request) {
@@ -734,43 +780,55 @@ final class Zyra_Luxe_Headless_API {
         $razorpay_order_id = sanitize_text_field((string) ($body['razorpay_order_id'] ?? ''));
         $payment_id = sanitize_text_field((string) ($body['razorpay_payment_id'] ?? ''));
         $signature = sanitize_text_field((string) ($body['razorpay_signature'] ?? ''));
-        $expected_order_id = (string) $order->get_meta('_zyra_razorpay_order_id');
         $key_secret = (string) ($credentials['key_secret'] ?? '');
 
         if ($razorpay_order_id === '' || $payment_id === '' || $signature === '' || $key_secret === '') {
             return self::error('Razorpay payment verification failed.', 400);
         }
-        if ($expected_order_id === '' || !hash_equals($expected_order_id, $razorpay_order_id)) {
-            return self::error('Razorpay payment verification failed.', 400);
-        }
 
-        $expected_signature = hash_hmac('sha256', $razorpay_order_id . '|' . $payment_id, $key_secret);
-        if (!hash_equals($expected_signature, $signature)) {
-            return self::error('Razorpay payment verification failed.', 400);
-        }
+        $order_id = (int) $order->get_id();
+        $lock = self::acquire_order_lock($order_id);
+        if (is_wp_error($lock)) return $lock;
 
-        $existing_payment_id = (string) $order->get_meta('_zyra_razorpay_payment_id');
-        if ($order->is_paid()) {
-            if ($existing_payment_id !== '' && !hash_equals($existing_payment_id, $payment_id)) {
-                return self::error('Order is already paid with a different payment.', 409);
+        try {
+            $order = wc_get_order($order_id);
+            if (!$order) return self::error('Invalid payment order.', 403);
+
+            $expected_order_id = (string) $order->get_meta('_zyra_razorpay_order_id');
+            if ($expected_order_id === '' || !hash_equals($expected_order_id, $razorpay_order_id)) {
+                return self::error('Razorpay payment verification failed.', 400);
             }
+
+            $expected_signature = hash_hmac('sha256', $razorpay_order_id . '|' . $payment_id, $key_secret);
+            if (!hash_equals($expected_signature, $signature)) {
+                return self::error('Razorpay payment verification failed.', 400);
+            }
+
+            $existing_payment_id = (string) $order->get_meta('_zyra_razorpay_payment_id');
+            if ($order->is_paid()) {
+                if ($existing_payment_id !== '' && !hash_equals($existing_payment_id, $payment_id)) {
+                    return self::error('Order is already paid with a different payment.', 409);
+                }
+                $order->update_meta_data('_zyra_razorpay_payment_id', $payment_id);
+                $order->update_meta_data('_zyra_razorpay_payment_status', 'verified');
+                $order->save();
+                return ['success' => true, 'order_id' => $order->get_id(), 'status' => $order->get_status(), 'idempotent' => true];
+            }
+
+            if ($existing_payment_id !== '' && hash_equals($existing_payment_id, $payment_id)) {
+                return ['success' => true, 'order_id' => $order->get_id(), 'status' => $order->get_status(), 'idempotent' => true];
+            }
+
             $order->update_meta_data('_zyra_razorpay_payment_id', $payment_id);
             $order->update_meta_data('_zyra_razorpay_payment_status', 'verified');
+            $order->add_order_note('Razorpay payment verified by storefront. Payment ID: ' . $payment_id);
+            $order->payment_complete($payment_id);
             $order->save();
-            return ['success' => true, 'order_id' => $order->get_id(), 'status' => $order->get_status(), 'idempotent' => true];
+
+            return ['success' => true, 'order_id' => $order->get_id(), 'status' => $order->get_status()];
+        } finally {
+            self::release_order_lock($order_id);
         }
-
-        if ($existing_payment_id !== '' && hash_equals($existing_payment_id, $payment_id)) {
-            return ['success' => true, 'order_id' => $order->get_id(), 'status' => $order->get_status(), 'idempotent' => true];
-        }
-
-        $order->update_meta_data('_zyra_razorpay_payment_id', $payment_id);
-        $order->update_meta_data('_zyra_razorpay_payment_status', 'verified');
-        $order->add_order_note('Razorpay payment verified by storefront. Payment ID: ' . $payment_id);
-        $order->payment_complete($payment_id);
-        $order->save();
-
-        return ['success' => true, 'order_id' => $order->get_id(), 'status' => $order->get_status()];
     }
 
     public static function razorpay_webhook(WP_REST_Request $request) {
@@ -819,26 +877,38 @@ final class Zyra_Luxe_Headless_API {
             return ['success' => true, 'ignored' => true, 'reason' => 'order_not_found'];
         }
 
-        if ($event_id !== '' && self::razorpay_event_already_processed($order, $event_id)) {
-            return ['success' => true, 'idempotent' => true, 'order_id' => $order->get_id()];
-        }
+        $order_id = (int) $order->get_id();
+        $lock = self::acquire_order_lock($order_id);
+        if (is_wp_error($lock)) return $lock;
 
-        $expected_amount = self::razorpay_amount_for_order($order);
-        $expected_currency = (string) $order->get_currency();
-        if ($currency !== '' && !hash_equals(strtolower($expected_currency), strtolower($currency))) {
-            return self::error('Webhook currency mismatch.', 400);
-        }
-        if ($amount > 0 && $amount !== $expected_amount) {
-            return self::error('Webhook amount mismatch.', 400);
-        }
-        $stored_razorpay_order_id = (string) $order->get_meta('_zyra_razorpay_order_id');
-        if ($stored_razorpay_order_id !== '' && !hash_equals($stored_razorpay_order_id, $razorpay_order_id)) {
-            return self::error('Webhook order mismatch.', 400);
-        }
+        try {
+            // Re-fetch after lock to avoid stale state/races.
+            $order = wc_get_order($order_id);
+            if (!$order) {
+                return ['success' => true, 'ignored' => true, 'reason' => 'order_not_found'];
+            }
 
-        $existing_payment_id = (string) $order->get_meta('_zyra_razorpay_payment_id');
-        $successful_events = ['payment.captured', 'order.paid'];
-        $failed_events = ['payment.failed'];
+            $stored_razorpay_order_id = (string) $order->get_meta('_zyra_razorpay_order_id');
+            if ($stored_razorpay_order_id !== '' && !hash_equals($stored_razorpay_order_id, $razorpay_order_id)) {
+                return self::error('Webhook order mismatch.', 400);
+            }
+
+            if ($event_id !== '' && self::razorpay_event_already_processed($order, $event_id)) {
+                return ['success' => true, 'idempotent' => true, 'order_id' => $order->get_id()];
+            }
+
+            $expected_amount = self::razorpay_amount_for_order($order);
+            $expected_currency = (string) $order->get_currency();
+            if ($currency !== '' && !hash_equals(strtolower($expected_currency), strtolower($currency))) {
+                return self::error('Webhook currency mismatch.', 400);
+            }
+            if ($amount > 0 && $amount !== $expected_amount) {
+                return self::error('Webhook amount mismatch.', 400);
+            }
+
+            $existing_payment_id = (string) $order->get_meta('_zyra_razorpay_payment_id');
+            $successful_events = ['payment.captured', 'order.paid'];
+            $failed_events = ['payment.failed'];
 
         if (in_array($event_name, $successful_events, true)) {
             if ($payment_id === '' && $event_name === 'payment.captured') {
@@ -894,6 +964,9 @@ final class Zyra_Luxe_Headless_API {
         self::mark_razorpay_event_processed($order, $event_id);
         $order->save();
         return ['success' => true, 'ignored' => true, 'reason' => 'unhandled_event'];
+        } finally {
+            self::release_order_lock($order_id);
+        }
     }
 
     public static function orders() {

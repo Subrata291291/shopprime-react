@@ -117,3 +117,27 @@ Razorpay keys are read from WooCommerce Razorpay settings server-side. Webhook s
 `https://<your-site>/wp-json/zyra/v1/payments/razorpay/webhook`
 
 Use Razorpay test mode for staging. Do not store live secrets in the frontend.
+
+## Version 1.0.7 (local release candidate)
+
+### Changes
+- Added order-scoped MySQL named-lock helpers (`GET_LOCK` / `RELEASE_LOCK`) for Razorpay order processing.
+- Applied lock + post-lock order re-fetch + re-validation to:
+  - `POST /payments/razorpay/order` (`create_razorpay_order`)
+  - `POST /payments/razorpay/verify` (`verify_razorpay_payment`)
+  - `POST /payments/razorpay/webhook` (`razorpay_webhook`)
+- Re-checks after lock acquisition: paid status, stored Razorpay order ID, existing payment ID, amount/currency (webhook), and processed webhook event ID.
+- Lock timeout returns a safe error (HTTP 409) and performs no payment/order mutation.
+- Lock release is attempted in `finally` paths for create/verify/webhook handlers.
+- Preserved existing API response contracts where possible and preserved idempotent/no-paid-downgrade behavior.
+
+### Concurrency / failure notes
+- `GET_LOCK` is MySQL-connection scoped; `RELEASE_LOCK` is attempted by the same request/connection. This reduces race windows but does not provide a distributed transaction across WooCommerce + Razorpay.
+- `create_razorpay_order()` holds the order lock during the Razorpay order-create HTTP call to prevent duplicate remote Razorpay orders for the same WooCommerce order. This increases lock hold time but avoids duplicate external order creation.
+- If Razorpay order creation succeeds remotely but local WooCommerce meta save fails afterward, a remote Razorpay order may be orphaned; reconciliation should use webhook/verify with matching order IDs and server logs.
+- Webhook/verify remain idempotent; duplicate events and repeated verifies are safe. A different payment ID on an already-paid order is reported as conflict and does not downgrade payment state.
+- True MySQL concurrency/race behavior was **not** runtime-verified in this environment (no PHP/MySQL/WP runtime). Test artifact updates are stubbed/simulated only.
+
+### Local validation status
+- Frontend: `npm run typecheck`, `npm run lint`, `npm test`, `npm run build` (see validation report).
+- PHP syntax/tests: **not executed** locally (PHP runtime unavailable; Docker/WSL not used).
