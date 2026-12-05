@@ -208,10 +208,14 @@ export default function TrackOrder() {
 
             {/* Activity Log */}
             <div className="to-activity">
-              <div className="to-activity-title">Activity Log</div>
-              {order.activity.map((item, i) => (
-                <ActivityLogItem key={i} icon={item.icon} iconType={item.type} time={item.time} description={item.desc} />
-              ))}
+              <div className="to-activity-title">Order Status</div>
+              {(order.activity && order.activity.length > 0) ? (
+                order.activity.map((item, i) => (
+                  <ActivityLogItem key={i} icon={item.icon} iconType={item.type} time={item.time} description={item.desc} />
+                ))
+              ) : (
+                <ActivityLogItem icon="bi-check-circle" iconType="primary" time={order.date || 'Order placed'} description={`Current status: ${order.status}`} />
+              )}
             </div>
           </div>
 
@@ -239,7 +243,7 @@ export default function TrackOrder() {
 
               <div className="to-price-line">
                 <span className="to-price-label">Subtotal</span>
-                <span className="to-price-val">{formatCurrency(order.subtotal)}</span>
+                <span className="to-price-val">{formatCurrency(order.subtotal ?? order.total ?? 0)}</span>
               </div>
               <div className="to-price-line">
                 <span className="to-price-label">Shipping</span>

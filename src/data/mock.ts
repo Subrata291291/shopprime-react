@@ -25,26 +25,31 @@ export type MockActivityItem = {
 export type MockOrder = {
   id: string;
   date: string;
-  estimatedDelivery: string;
+  estimatedDelivery?: string;
   total: number;
-  subtotal: number;
-  shipping: number | 'FREE';
+  subtotal?: number;
+  shipping?: number | 'FREE';
   shippingMethod?: string;
-  tax: number;
-  paymentMethod: string;
-  paymentBrand: string;
-  billingNote: string;
-  shippingAddress: {
+  tax?: number;
+  paymentMethod?: string;
+  paymentBrand?: string;
+  billingNote?: string;
+  shippingAddress?: {
     name: string;
     address: string;
     city: string;
     country: string;
   };
-  status: 'Ordered' | 'Shipped' | 'In Transit' | 'Delivered';
+  status: 'Ordered' | 'Shipped' | 'In Transit' | 'Delivered' | 'Cancelled';
+  currency?: string;
+  rawStatus?: string;
+  orderId?: number;
+  number?: string;
+  paymentUrl?: string;
   items: MockOrderItem[];
-  lastSeenPlace: string;
-  lastSeenTime: string;
-  activity: MockActivityItem[];
+  lastSeenPlace?: string;
+  lastSeenTime?: string;
+  activity?: MockActivityItem[];
 };
 
 export type MockWishlistItem = {

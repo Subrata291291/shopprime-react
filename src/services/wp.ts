@@ -254,11 +254,20 @@ export function wpProductToProduct(wp: any): Product {
   };
 }
 
-export function mapStatus(status: string): 'Ordered' | 'Shipped' | 'In Transit' | 'Delivered' {
+export function mapStatus(status: string): 'Ordered' | 'Shipped' | 'In Transit' | 'Delivered' | 'Cancelled' {
   switch (status) {
-    case 'pending': case 'processing': return 'Ordered';
-    case 'completed': return 'Delivered';
-    default: return 'Shipped';
+    case 'pending':
+    case 'on-hold':
+    case 'processing':
+      return 'Ordered';
+    case 'completed':
+      return 'Delivered';
+    case 'cancelled':
+    case 'refunded':
+    case 'failed':
+      return 'Cancelled';
+    default:
+      return 'Shipped';
   }
 }
 
@@ -336,33 +345,50 @@ export const wpService = {
   },
 
   // ─── Orders ─────────────────────────────────────────────────────────
+  mapWpOrder(o: any): any {
+    const created = o?.date_created ? new Date(o.date_created) : null;
+    const modified = o?.date_modified ? new Date(o.date_modified) : null;
+    const status = mapStatus(String(o?.status || 'pending'));
+    const total = Number.parseFloat(String(o?.total ?? '0'));
+    const tax = Number.parseFloat(String(o?.total_tax ?? '0'));
+    const shippingTotal = Number.parseFloat(String(o?.shipping_total ?? '0'));
+    const currency = String(o?.currency || 'INR');
+    return {
+      id: o?.number ? `#${o.number}` : String(o?.id ?? ''),
+      orderId: o?.id,
+      number: o?.number,
+      date: created && !Number.isNaN(created.getTime())
+        ? created.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
+        : '',
+      total: Number.isFinite(total) ? total : 0,
+      subtotal: Number.isFinite(total - tax) ? total - tax : 0,
+      shipping: Number.isFinite(shippingTotal) && shippingTotal > 0 ? shippingTotal : 'FREE',
+      tax: Number.isFinite(tax) ? tax : 0,
+      currency,
+      status,
+      rawStatus: String(o?.status || ''),
+      paymentUrl: o?.payment_url || '',
+      items: Array.isArray(o?.line_items) ? o.line_items.map((li: any) => ({
+        id: li.product_id,
+        name: li.name,
+        image: li.image?.src || '',
+        qty: li.quantity,
+        variant: li.meta_data?.find((m: any) => m.key === 'Color')?.value || li.meta_data?.find((m: any) => m.key === 'Size')?.value || '',
+        price: Number.parseFloat(String(li.price ?? li.total ?? '0')) || 0,
+      })) : [],
+      // No synthetic tracking timeline is fabricated from guessed facility events.
+      activity: [],
+      lastSeenPlace: '',
+      lastSeenTime: modified && !Number.isNaN(modified.getTime()) ? modified.toLocaleString() : '',
+    };
+  },
+
   async getOrders(): Promise<any[]> {
     if (isMockMode()) return mockOrders;
     if (!isWpConfigured()) return [];
     const { data } = await headlessApi.get('/orders');
     const orders = Array.isArray(data) ? data : [];
-    return orders.map((o: any) => ({
-      id: o.number ? `#${o.number}` : o.id,
-      date: new Date(o.date_created).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }),
-      total: parseFloat(o.total),
-      subtotal: parseFloat(o.total) - parseFloat(o.total_tax || '0'),
-      shipping: parseFloat(o.shipping_total) || 'FREE',
-      status: mapStatus(o.status),
-      items: o.line_items.map((li: any) => ({
-        id: li.product_id,
-        name: li.name,
-        image: li.image?.src || '',
-        qty: li.quantity,
-        variant: li.meta_data?.find((m: any) => m.key === 'Color')?.value || '',
-        price: parseFloat(li.price),
-      })),
-      lastSeenPlace: o.status === 'completed' ? 'Delivered' : 'Processing',
-      lastSeenTime: new Date(o.date_modified).toLocaleString(),
-      activity: [
-        { time: `Order placed ${new Date(o.date_created).toLocaleString()}`, desc: 'Payment confirmed', type: 'primary', icon: 'bi-check-circle' },
-        { time: `Status: ${o.status}`, desc: o.status === 'completed' ? 'Delivery completed' : 'In progress', type: 'secondary', icon: 'bi-circle-fill' },
-      ],
-    }));
+    return orders.map((o: any) => this.mapWpOrder(o));
   },
 
   async getOrder(orderId: string): Promise<any> {
@@ -372,26 +398,7 @@ export const wpService = {
     if (!isWpConfigured()) return null;
     const id = orderId.replace('#', '');
     const { data } = await headlessApi.get(`/orders/${id}`);
-    return {
-      id: data.number ? `#${data.number}` : data.id,
-      date: new Date(data.date_created).toLocaleDateString(),
-      estimatedDelivery: '',
-      total: parseFloat(data.total),
-      subtotal: parseFloat(data.total) - parseFloat(data.total_tax || '0'),
-      shipping: parseFloat(data.shipping_total) || 'FREE',
-      status: mapStatus(data.status),
-      items: data.line_items.map((li: any) => ({
-        id: li.product_id,
-        name: li.name,
-        image: li.image?.src || '',
-        qty: li.quantity,
-        variant: '',
-        price: parseFloat(li.price),
-      })),
-      lastSeenPlace: '',
-      lastSeenTime: '',
-      activity: [],
-    };
+    return this.mapWpOrder(data);
   },
 
   async createOrder(orderData: any): Promise<any> {
