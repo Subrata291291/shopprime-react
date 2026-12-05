@@ -183,7 +183,7 @@ final class Zyra_Luxe_Headless_API {
             header('Access-Control-Allow-Origin: ' . $origin);
             header('Access-Control-Allow-Credentials: true');
             header('Access-Control-Allow-Headers: Authorization, Content-Type');
-            header('Access-Control-Allow-Methods: GET, POST, PUT, PATCH, OPTIONS');
+            header('Access-Control-Allow-Methods: GET, POST, PUT, PATCH, DELETE, OPTIONS');
             header('Vary: Origin', false);
         }
     }

@@ -251,6 +251,10 @@ export default function Checkout() {
   const [selectedShipping, setSelectedShipping] = useState<ShippingMethod>(defaultShipping.id);
   const [savedAddresses, setSavedAddresses] = useState<Address[]>([]);
   const [selectedAddressId, setSelectedAddressId] = useState<string | number | null>(null);
+  const [addressDeletingId, setAddressDeletingId] = useState<string | number | null>(null);
+  const [addressDeleteError, setAddressDeleteError] = useState('');
+  const [deleteTarget, setDeleteTarget] = useState<Address | null>(null);
+  const [replacementDefaultId, setReplacementDefaultId] = useState<string>('');
   const [showAddressModal, setShowAddressModal] = useState(false);
   const [addressForm, setAddressForm] = useState<AddressForm>({
     name: '',
@@ -335,28 +339,62 @@ export default function Checkout() {
     setSelectedAddressId(id);
   };
 
-  const handleRemoveAddress = async (id: string | number) => {
-    try {
-      if (user) {
-        const next = await api.deleteAddress(id);
-        setSavedAddresses(next as any);
-        if (String(selectedAddressId) === String(id)) {
-          const remaining = (next as any[]).filter((a) => String(a.id) !== String(id));
-          setSelectedAddressId((remaining[0] as any)?.id ?? null);
-        }
-        return;
-      }
-    } catch (e: any) {
-      window.alert(e?.response?.data?.message || e?.message || 'Could not delete address.');
+  const handleRemoveAddress = async (addr: Address) => {
+    if (addressDeletingId) return;
+    setAddressDeleteError('');
+    if (!user) {
+      setSavedAddresses((prev) => {
+        const remaining = prev.filter((a) => String(a.id) !== String(addr.id));
+        if (String(selectedAddressId) === String(addr.id)) setSelectedAddressId((remaining[0] as any)?.id ?? null);
+        return remaining;
+      });
       return;
     }
-    setSavedAddresses(prev => {
-      const remaining = prev.filter(addr => String(addr.id) !== String(id));
-      if (String(selectedAddressId) === String(id)) {
-        setSelectedAddressId(remaining.length ? remaining[0].id : null);
+    const isDefault = Boolean((addr as any).is_default_shipping || (addr as any).is_default_billing || (addr as any).tags?.includes('Default'));
+    const others = savedAddresses.filter((a) => String(a.id) !== String(addr.id));
+    if (isDefault && others.length > 1) {
+      setDeleteTarget(addr);
+      setReplacementDefaultId(String((others[0] as any).id ?? ''));
+      return;
+    }
+    const replacementId = isDefault && others.length === 1 ? (others[0] as any).id : undefined;
+    setAddressDeletingId(addr.id);
+    try {
+      const next = await api.deleteAddress(addr.id, replacementId);
+      setSavedAddresses(next as any);
+      if (String(selectedAddressId) === String(addr.id)) {
+        setSelectedAddressId((next as any[])[0]?.id ?? null);
       }
-      return remaining;
-    });
+    } catch (e: any) {
+      setAddressDeleteError(e?.response?.data?.message || e?.message || 'Could not delete address.');
+    } finally {
+      setAddressDeletingId(null);
+    }
+  };
+
+  const confirmDeleteDefaultAddress = async () => {
+    if (!deleteTarget || !user || addressDeletingId) return;
+    const others = savedAddresses.filter((a) => String(a.id) !== String(deleteTarget.id));
+    const replacementId = replacementDefaultId || (others.length === 1 ? String((others[0] as any).id ?? '') : '');
+    if (others.length > 0 && !replacementId) {
+      setAddressDeleteError('Select a replacement default address.');
+      return;
+    }
+    setAddressDeletingId(deleteTarget.id);
+    setAddressDeleteError('');
+    try {
+      const next = await api.deleteAddress(deleteTarget.id, replacementId || undefined);
+      setSavedAddresses(next as any);
+      if (String(selectedAddressId) === String(deleteTarget.id)) {
+        setSelectedAddressId((next as any[])[0]?.id ?? null);
+      }
+      setDeleteTarget(null);
+      setReplacementDefaultId('');
+    } catch (e: any) {
+      setAddressDeleteError(e?.response?.data?.message || e?.message || 'Could not delete address.');
+    } finally {
+      setAddressDeletingId(null);
+    }
   };
 
   const handleChangeQuantity = (id: number, delta: number) => {
@@ -552,6 +590,7 @@ export default function Checkout() {
                   <h2 className="section-title">DELIVERY ADDRESS</h2>
                 </div>
                 <div className="delivery-header">Delivery Address</div>
+                {addressDeleteError && <div role="alert" style={{ color: '#ff9b9b', margin: '0 0 1rem', fontSize: '1.25rem' }}>{addressDeleteError}</div>}
                 <div className="delivery-content">
                   {savedAddresses.length > 0 ? savedAddresses.map((addr) => (
                     <div key={String(addr.id)} className={`address-card${String(selectedAddressId) === String(addr.id) ? ' selected' : ''}`} onClick={() => handleSelectAddress(addr.id)}>
@@ -561,8 +600,8 @@ export default function Checkout() {
                       <div className="address-text">{addr.line1}<br />{addr.line2}</div>
                       {addr.phone && <div className="address-phone">{addr.phone}</div>}
                       <button className="deliver-btn" type="button" onClick={() => handleSelectAddress(addr.id)}>Deliver Here</button>
-                      <button className="addr-delete-btn" title="Delete address" onClick={(e) => { e.stopPropagation(); handleRemoveAddress(addr.id); }}>
-                        <i className="bi bi-trash3"></i>
+                      <button className="addr-delete-btn" title="Delete address" disabled={String(addressDeletingId) === String(addr.id)} onClick={(e) => { e.stopPropagation(); void handleRemoveAddress(addr); }}>
+                        <i className={`bi ${String(addressDeletingId) === String(addr.id) ? 'bi-hourglass-split' : 'bi-trash3'}`}></i>
                       </button>
                     </div>
                   )) : (
@@ -662,6 +701,47 @@ export default function Checkout() {
           </div>
         )}
       </div>
+
+      {deleteTarget && (
+        <div className="modal-overlay" onClick={() => { if (!addressDeletingId) { setDeleteTarget(null); setReplacementDefaultId(''); setAddressDeleteError(''); } }}>
+          <div className="modal modal-sm" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <h2 className="modal-title">Delete default address?</h2>
+              <button className="modal-close" onClick={() => { if (!addressDeletingId) { setDeleteTarget(null); setReplacementDefaultId(''); setAddressDeleteError(''); } }} type="button" aria-label="Close"><i className="bi bi-x-lg" /></button>
+            </div>
+            <div className="modal-body">
+              {(() => {
+                const replacementOptions = savedAddresses.filter((a) => String(a.id) !== String(deleteTarget.id));
+                const onlyReplacement = replacementOptions.length === 1 ? (replacementOptions[0] as any) : null;
+                return (
+                  <>
+                    <p style={{ color: '#d5dbe3', lineHeight: 1.7 }}>
+                      {onlyReplacement
+                        ? `This address is set as default. "${onlyReplacement.name} — ${onlyReplacement.line1}" will become the new default address.`
+                        : 'This address is set as default. Choose a replacement default address before removing it.'}
+                    </p>
+                    {replacementOptions.length > 1 && (
+                      <label className="addr-label" style={{ marginTop: '1rem', display: 'block' }}>
+                        Replacement default address
+                        <select className="form-control addr-input" value={replacementDefaultId} onChange={(e) => setReplacementDefaultId(e.target.value)}>
+                          {replacementOptions.map((a) => (
+                            <option key={String(a.id)} value={String(a.id)}>{a.name} — {a.line1}</option>
+                          ))}
+                        </select>
+                      </label>
+                    )}
+                    {addressDeleteError && <p role="alert" style={{ color: '#ff9b9b', marginTop: '1rem' }}>{addressDeleteError}</p>}
+                  </>
+                );
+              })()}
+            </div>
+            <div className="modal-footer">
+              <button className="modal-btn-secondary" onClick={() => { if (!addressDeletingId) { setDeleteTarget(null); setReplacementDefaultId(''); setAddressDeleteError(''); } }} type="button" disabled={Boolean(addressDeletingId)}>Cancel</button>
+              <button className="modal-btn-danger" onClick={() => { void confirmDeleteDefaultAddress(); }} type="button" disabled={Boolean(addressDeletingId)}>{addressDeletingId ? 'Removing...' : 'Remove address'}</button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Add Address Modal */}
       {showAddressModal && (
