@@ -7730,3 +7730,97 @@ PRODUCTS LIST VIEW
 @media (max-width: 390px) {
   .cart-recommend-nav { width: 3.4rem; height: 3.4rem; }
 }
+/* Cart "You May Also Like" / Frequently Bought Together card normalization (scoped) */
+.cart-recommend-swiper .product-card.wide {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+}
+.cart-recommend-swiper .product-image-wrap {
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  height: auto;
+  background: #141414;
+  overflow: hidden;
+  flex: 0 0 auto;
+}
+.cart-recommend-swiper .product-card.wide .product-image {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  background: #141414;
+}
+.cart-recommend-swiper .product-card.wide .product-image img,
+.cart-recommend-swiper .product-image-wrap img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  object-position: center;
+  display: block;
+  background: #141414;
+}
+.cart-recommend-swiper .product-image-fallback {
+  min-height: 100%;
+}
+.cart-recommend-swiper .product-content {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 210px;
+  padding: 16px;
+  box-sizing: border-box;
+}
+.cart-recommend-swiper .product-content-main {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.cart-recommend-swiper .product-category-label {
+  min-height: 1.6rem;
+  margin-bottom: 0.6rem;
+  line-height: 1.4;
+}
+.cart-recommend-swiper .product-name {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  min-height: calc(1.4em * 2);
+  line-height: 1.4;
+}
+.cart-recommend-swiper .product-rating {
+  min-height: 2.2rem;
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+}
+.cart-recommend-swiper .product-price {
+  min-height: 2.4rem;
+  display: flex;
+  align-items: baseline;
+  gap: 0.8rem;
+  flex-wrap: wrap;
+}
+.cart-recommend-swiper .product-stock {
+  min-height: 2rem;
+  margin-top: 0.6rem;
+}
+.cart-recommend-swiper .product-actions {
+  margin-top: auto !important;
+  padding-top: 1.2rem;
+}
+.cart-recommend-swiper .add-to-cart-btn {
+  width: 100%;
+}
+@media (max-width: 767px) {
+  .cart-recommend-swiper .product-content { min-height: 200px; padding: 14px; }
+}
+@media (max-width: 390px) {
+  .cart-recommend-swiper .product-content { min-height: 190px; }
+}
