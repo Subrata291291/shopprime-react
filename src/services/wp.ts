@@ -530,27 +530,72 @@ export const wpService = {
     if (!isWpConfigured()) {
       return [];
     }
+    const normalize = (entry: any, index: number) => ({
+      id: entry?.id ?? index + 1,
+      name: entry?.name || `${entry?.first_name || ''} ${entry?.last_name || ''}`.trim() || 'Customer',
+      tags: [
+        entry?.is_default_shipping ? 'Default' : null,
+        entry?.label || (entry?.is_default_billing ? 'Billing' : 'Home'),
+      ].filter(Boolean),
+      line1: entry?.address_1 || entry?.line1 || '',
+      line2: [entry?.address_2, entry?.city, entry?.state, entry?.postcode].filter(Boolean).join(', ') || entry?.line2 || '',
+      country: entry?.country || '',
+      phone: entry?.phone || '',
+      email: entry?.email || '',
+      city: entry?.city || '',
+      state: entry?.state || '',
+      postcode: entry?.postcode || '',
+      address_1: entry?.address_1 || entry?.line1 || '',
+      address_2: entry?.address_2 || '',
+      is_default_billing: !!entry?.is_default_billing,
+      is_default_shipping: !!entry?.is_default_shipping,
+      label: entry?.label || 'Home',
+      raw: entry,
+    });
+
+    try {
+      const { data } = await headlessApi.get('/customer/addresses');
+      const list = Array.isArray(data?.addresses) ? data.addresses : [];
+      if (list.length > 0) return list.map(normalize);
+    } catch {
+      // fall back to legacy single-address endpoint
+    }
+
     try {
       const { data } = await headlessApi.get('/customer/address');
       const customer = data.billing || {};
-      data.shipping = data.shipping || {};
-      data.shipping.phone = data.shipping.phone || customer.phone || '';
-      data.shipping.email = data.shipping.email || customer.email || '';
-      const shipping = data.shipping;
+      const shipping = data.shipping || {};
       if (shipping?.address_1) {
-        return [{
-          id: 1, name: `${shipping.first_name || customer.first_name || ''} ${shipping.last_name || customer.last_name || ''}`.trim(),
-          tags: shipping.address_2 ? ['Default', 'Home'] : ['Default'],
-          line1: shipping.address_1,
-          line2: shipping.address_2 || shipping.city || '',
-          country: shipping.country || '',
-          phone: data.billing?.phone || '',
-        }];
+        return [normalize({ ...shipping, phone: shipping.phone || customer.phone || '', email: shipping.email || customer.email || '', is_default_shipping: true, is_default_billing: true, label: 'Home' }, 0)];
       }
       return [];
     } catch {
       return [];
     }
+  },
+
+  async createAddress(payload: any): Promise<any[]> {
+    if (isMockMode()) return mockAddresses;
+    const { data } = await headlessApi.post('/customer/addresses', payload);
+    return Array.isArray(data?.addresses) ? data.addresses : [];
+  },
+
+  async updateAddress(id: string | number, payload: any): Promise<any[]> {
+    if (isMockMode()) return mockAddresses;
+    const { data } = await headlessApi.put(`/customer/addresses/${encodeURIComponent(String(id))}`, payload);
+    return Array.isArray(data?.addresses) ? data.addresses : [];
+  },
+
+  async deleteAddress(id: string | number, replacementId?: string | number): Promise<any[]> {
+    if (isMockMode()) return mockAddresses;
+    const { data } = await headlessApi.delete(`/customer/addresses/${encodeURIComponent(String(id))}`, { data: replacementId ? { replacement_id: replacementId } : {} });
+    return Array.isArray(data?.addresses) ? data.addresses : [];
+  },
+
+  async setDefaultAddress(id: string | number, type: 'billing' | 'shipping' | 'both' = 'shipping'): Promise<any[]> {
+    if (isMockMode()) return mockAddresses;
+    const { data } = await headlessApi.post(`/customer/addresses/${encodeURIComponent(String(id))}/default`, { type });
+    return Array.isArray(data?.addresses) ? data.addresses : [];
   },
 
   async getPayments(): Promise<any[]> {

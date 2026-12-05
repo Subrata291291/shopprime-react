@@ -45,8 +45,13 @@ Base URL: `https://zyraluxe.in/wp-json/zyra/v1`
 - `POST /payments/razorpay/verify`: verifies Razorpay signature (idempotent)
 - `POST /payments/razorpay/webhook`: verifies Razorpay webhook signature and reconciles payment state (idempotent)
 - `POST /bookings`: creates a pending WooCommerce order and stores booking fields
-- `GET /customer/address`: bearer token required
-- `PUT /customer/address`: `{ billing, shipping }`, bearer token required
+- `GET /customer/address`: bearer token required (legacy single default billing/shipping)
+- `PUT /customer/address`: `{ billing, shipping }`, bearer token required (legacy)
+- `GET /customer/addresses`: list saved addresses
+- `POST /customer/addresses`: create address (max 10)
+- `PUT /customer/addresses/{id}`: update address
+- `DELETE /customer/addresses/{id}`: delete address (requires replacement default when deleting default)
+- `POST /customer/addresses/{id}/default`: set default billing/shipping/both
 
 Send the returned token on protected requests:
 

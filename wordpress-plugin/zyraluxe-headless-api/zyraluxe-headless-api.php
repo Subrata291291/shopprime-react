@@ -136,6 +136,31 @@ final class Zyra_Luxe_Headless_API {
             'callback' => [__CLASS__, 'save_address'],
             'permission_callback' => [__CLASS__, 'require_user'],
         ]);
+        register_rest_route(self::NAMESPACE, '/customer/addresses', [
+            'methods' => WP_REST_Server::READABLE,
+            'callback' => [__CLASS__, 'get_addresses'],
+            'permission_callback' => [__CLASS__, 'require_user'],
+        ]);
+        register_rest_route(self::NAMESPACE, '/customer/addresses', [
+            'methods' => WP_REST_Server::CREATABLE,
+            'callback' => [__CLASS__, 'create_address'],
+            'permission_callback' => [__CLASS__, 'require_user'],
+        ]);
+        register_rest_route(self::NAMESPACE, '/customer/addresses/(?P<id>[A-Za-z0-9_-]+)', [
+            'methods' => WP_REST_Server::EDITABLE,
+            'callback' => [__CLASS__, 'update_address'],
+            'permission_callback' => [__CLASS__, 'require_user'],
+        ]);
+        register_rest_route(self::NAMESPACE, '/customer/addresses/(?P<id>[A-Za-z0-9_-]+)', [
+            'methods' => WP_REST_Server::DELETABLE,
+            'callback' => [__CLASS__, 'delete_address'],
+            'permission_callback' => [__CLASS__, 'require_user'],
+        ]);
+        register_rest_route(self::NAMESPACE, '/customer/addresses/(?P<id>[A-Za-z0-9_-]+)/default', [
+            'methods' => WP_REST_Server::CREATABLE,
+            'callback' => [__CLASS__, 'set_default_address'],
+            'permission_callback' => [__CLASS__, 'require_user'],
+        ]);
     }
 
     public static function cors_headers($served, $result, $request, $server) {
@@ -940,6 +965,112 @@ final class Zyra_Luxe_Headless_API {
         return $order_email !== '' && $user_email !== '' && hash_equals($user_email, $order_email);
     }
 
+    private static function addresses_meta_key(): string {
+        return '_zyra_headless_addresses';
+    }
+
+    private static function normalize_address_book_entry(array $input, bool $partial = false): array {
+        $label = sanitize_text_field((string) ($input['label'] ?? $input['tag'] ?? 'Home'));
+        $name = sanitize_text_field((string) ($input['name'] ?? ''));
+        $phone = sanitize_text_field((string) ($input['phone'] ?? ''));
+        $email = sanitize_email((string) ($input['email'] ?? ''));
+        $line1 = sanitize_text_field((string) ($input['address_1'] ?? $input['line1'] ?? $input['address'] ?? ''));
+        $line2 = sanitize_text_field((string) ($input['address_2'] ?? $input['line2'] ?? ''));
+        $city = sanitize_text_field((string) ($input['city'] ?? ''));
+        $state = sanitize_text_field((string) ($input['state'] ?? ''));
+        $postcode = sanitize_text_field((string) ($input['postcode'] ?? $input['pin'] ?? $input['postalCode'] ?? ''));
+        $country = sanitize_text_field((string) ($input['country'] ?? 'IN'));
+
+        $allowed_labels = ['Home', 'Office', 'Other'];
+        if (!in_array($label, $allowed_labels, true)) $label = 'Other';
+
+        $entry = [
+            'id' => sanitize_text_field((string) ($input['id'] ?? '')),
+            'label' => $label,
+            'name' => $name,
+            'phone' => $phone,
+            'email' => $email,
+            'address_1' => $line1,
+            'address_2' => $line2,
+            'city' => $city,
+            'state' => $state,
+            'postcode' => $postcode,
+            'country' => $country,
+            'is_default_billing' => !empty($input['is_default_billing']),
+            'is_default_shipping' => !empty($input['is_default_shipping']),
+        ];
+
+        if (!$partial) {
+            $required = ['name','phone','address_1','city','state','postcode','country'];
+            foreach ($required as $field) {
+                if (trim((string) $entry[$field]) === '') {
+                    return ['__error' => 'Missing required address field: ' . $field];
+                }
+            }
+            if (!preg_match('/^[A-Za-z0-9 -]{3,10}$/', $entry['postcode'])) {
+                return ['__error' => 'Invalid PIN/postcode.'];
+            }
+            if ($entry['email'] !== '' && !is_email($entry['email'])) {
+                return ['__error' => 'Invalid email address.'];
+            }
+        }
+
+        return $entry;
+    }
+
+    private static function get_address_book(int $user_id): array {
+        $book = get_user_meta($user_id, self::addresses_meta_key(), true);
+        if (!is_array($book)) return [];
+
+        $normalized = [];
+        foreach ($book as $entry) {
+            if (!is_array($entry)) continue;
+            $item = self::normalize_address_book_entry($entry, true);
+            if (!empty($item['__error'])) continue;
+            if (trim((string) $item['id']) === '') continue;
+            $normalized[] = $item;
+        }
+        return array_values($normalized);
+    }
+
+    private static function save_address_book(int $user_id, array $book): void {
+        update_user_meta($user_id, self::addresses_meta_key(), array_values($book));
+        self::sync_default_addresses_to_customer($user_id, $book);
+    }
+
+    private static function sync_default_addresses_to_customer(int $user_id, array $book): void {
+        if (!function_exists('wc_get_customer')) return;
+        $customer = new WC_Customer($user_id);
+        $default_shipping = null;
+        $default_billing = null;
+        foreach ($book as $entry) {
+            if (!$default_shipping && !empty($entry['is_default_shipping'])) $default_shipping = $entry;
+            if (!$default_billing && !empty($entry['is_default_billing'])) $default_billing = $entry;
+        }
+        $default_shipping = $default_shipping ?: ($book[0] ?? null);
+        $default_billing = $default_billing ?: ($book[0] ?? null);
+
+        $map = static function ($entry): array {
+            $parts = preg_split('/\s+/', trim((string) ($entry['name'] ?? '')), 2);
+            return [
+                'first_name' => sanitize_text_field($parts[0] ?? ''),
+                'last_name' => sanitize_text_field($parts[1] ?? ''),
+                'address_1' => sanitize_text_field((string) ($entry['address_1'] ?? '')),
+                'address_2' => sanitize_text_field((string) ($entry['address_2'] ?? '')),
+                'city' => sanitize_text_field((string) ($entry['city'] ?? '')),
+                'state' => sanitize_text_field((string) ($entry['state'] ?? '')),
+                'postcode' => sanitize_text_field((string) ($entry['postcode'] ?? '')),
+                'country' => sanitize_text_field((string) ($entry['country'] ?? 'IN')),
+                'phone' => sanitize_text_field((string) ($entry['phone'] ?? '')),
+                'email' => sanitize_email((string) ($entry['email'] ?? '')),
+            ];
+        };
+
+        if (is_array($default_billing)) $customer->set_billing($map($default_billing));
+        if (is_array($default_shipping)) $customer->set_shipping($map($default_shipping));
+        $customer->save();
+    }
+
     public static function get_address() {
         $user = self::user_from_token();
         $customer = new WC_Customer($user->ID);
@@ -954,6 +1085,138 @@ final class Zyra_Luxe_Headless_API {
         if (isset($body['shipping'])) $customer->set_shipping(self::address((array) $body['shipping']));
         $customer->save();
         return self::get_address();
+    }
+
+    public static function get_addresses() {
+        $user = self::user_from_token();
+        return ['addresses' => self::get_address_book($user->ID)];
+    }
+
+    public static function create_address(WP_REST_Request $request) {
+        $user = self::user_from_token();
+        $book = self::get_address_book($user->ID);
+        if (count($book) >= 10) return self::error('Maximum 10 saved addresses allowed.', 400);
+
+        $entry = self::normalize_address_book_entry(self::body($request), false);
+        if (!empty($entry['__error'])) return self::error((string) $entry['__error'], 400);
+
+        $entry['id'] = 'addr_' . self::random_token(12);
+        if (empty($book)) {
+            $entry['is_default_billing'] = true;
+            $entry['is_default_shipping'] = true;
+        }
+        if (!empty($entry['is_default_billing'])) {
+            foreach ($book as &$existing) $existing['is_default_billing'] = false;
+            unset($existing);
+        }
+        if (!empty($entry['is_default_shipping'])) {
+            foreach ($book as &$existing) $existing['is_default_shipping'] = false;
+            unset($existing);
+        }
+        // Ensure at least one default remains.
+        $book[] = $entry;
+        $has_billing = count(array_filter($book, static fn($a) => !empty($a['is_default_billing']))) > 0;
+        $has_shipping = count(array_filter($book, static fn($a) => !empty($a['is_default_shipping']))) > 0;
+        if (!$has_billing) $book[0]['is_default_billing'] = true;
+        if (!$has_shipping) $book[0]['is_default_shipping'] = true;
+
+        self::save_address_book($user->ID, $book);
+        return ['addresses' => self::get_address_book($user->ID), 'address' => $entry];
+    }
+
+    public static function update_address(WP_REST_Request $request) {
+        $user = self::user_from_token();
+        $id = sanitize_text_field((string) $request['id']);
+        $book = self::get_address_book($user->ID);
+        $found = false;
+        foreach ($book as $index => $existing) {
+            if ((string) ($existing['id'] ?? '') !== $id) continue;
+            $payload = self::body($request);
+            $payload['id'] = $id;
+            $entry = self::normalize_address_book_entry(array_merge($existing, $payload), false);
+            if (!empty($entry['__error'])) return self::error((string) $entry['__error'], 400);
+
+            if (!empty($entry['is_default_billing'])) {
+                foreach ($book as &$other) $other['is_default_billing'] = false;
+                unset($other);
+            }
+            if (!empty($entry['is_default_shipping'])) {
+                foreach ($book as &$other) $other['is_default_shipping'] = false;
+                unset($other);
+            }
+            $book[$index] = $entry;
+            $found = true;
+            break;
+        }
+        if (!$found) return self::error('Address not found.', 404);
+
+        $has_billing = count(array_filter($book, static fn($a) => !empty($a['is_default_billing']))) > 0;
+        $has_shipping = count(array_filter($book, static fn($a) => !empty($a['is_default_shipping']))) > 0;
+        if (!$has_billing) $book[0]['is_default_billing'] = true;
+        if (!$has_shipping) $book[0]['is_default_shipping'] = true;
+
+        self::save_address_book($user->ID, $book);
+        return ['addresses' => self::get_address_book($user->ID)];
+    }
+
+    public static function delete_address(WP_REST_Request $request) {
+        $user = self::user_from_token();
+        $id = sanitize_text_field((string) $request['id']);
+        $book = self::get_address_book($user->ID);
+        $index = null;
+        foreach ($book as $i => $entry) {
+            if ((string) ($entry['id'] ?? '') === $id) { $index = $i; break; }
+        }
+        if ($index === null) return self::error('Address not found.', 404);
+
+        $target = $book[$index];
+        $remaining = array_values(array_filter($book, static fn($entry) => (string) ($entry['id'] ?? '') !== $id));
+
+        if (!empty($target['is_default_billing']) || !empty($target['is_default_shipping'])) {
+            $replacement = sanitize_text_field((string) (self::body($request)['replacement_id'] ?? ''));
+            if ($replacement === '' && count($remaining) === 1) $replacement = (string) ($remaining[0]['id'] ?? '');
+            if ($replacement === '' && count($remaining) > 0) {
+                return self::error('Select a replacement default address before deleting this default address.', 400);
+            }
+            foreach ($remaining as &$entry) {
+                if ($replacement !== '' && (string) $entry['id'] === $replacement) {
+                    if (!empty($target['is_default_billing'])) $entry['is_default_billing'] = true;
+                    if (!empty($target['is_default_shipping'])) $entry['is_default_shipping'] = true;
+                }
+            }
+            unset($entry);
+        }
+
+        $has_billing = count(array_filter($remaining, static fn($a) => !empty($a['is_default_billing']))) > 0;
+        $has_shipping = count(array_filter($remaining, static fn($a) => !empty($a['is_default_shipping']))) > 0;
+        if (!$has_billing && isset($remaining[0])) $remaining[0]['is_default_billing'] = true;
+        if (!$has_shipping && isset($remaining[0])) $remaining[0]['is_default_shipping'] = true;
+
+        self::save_address_book($user->ID, $remaining);
+        return ['addresses' => self::get_address_book($user->ID)];
+    }
+
+    public static function set_default_address(WP_REST_Request $request) {
+        $user = self::user_from_token();
+        $id = sanitize_text_field((string) $request['id']);
+        $body = self::body($request);
+        $type = sanitize_text_field((string) ($body['type'] ?? 'shipping'));
+        $book = self::get_address_book($user->ID);
+        $found = false;
+        foreach ($book as $entry) {
+            if ((string) ($entry['id'] ?? '') === $id) { $found = true; break; }
+        }
+        if (!$found) return self::error('Address not found.', 404);
+
+        foreach ($book as &$entry) {
+            $is_target = (string) ($entry['id'] ?? '') === $id;
+            if ($type === 'billing' || $type === 'both') $entry['is_default_billing'] = $is_target;
+            if ($type === 'shipping' || $type === 'both') $entry['is_default_shipping'] = $is_target;
+        }
+        unset($entry);
+
+        self::save_address_book($user->ID, $book);
+        return ['addresses' => self::get_address_book($user->ID)];
     }
 
     public static function render_admin_order_details($order): void {

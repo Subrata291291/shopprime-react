@@ -160,40 +160,52 @@ export default function Account() {
     return usStates.includes(state) ? 'United States' : 'India';
   }, []);
 
-  const handleSaveAddress = useCallback(() => {
-    if (!addressForm.name.trim() || !addressForm.phone.trim() || !addressForm.street.trim() || !addressForm.city.trim() || !addressForm.state.trim()) {
+  const handleSaveAddress = useCallback(async () => {
+    if (!addressForm.name.trim() || !addressForm.phone.trim() || !addressForm.street.trim() || !addressForm.city.trim() || !addressForm.state.trim() || !addressForm.pincode.trim()) {
       window.alert('Please complete all required address fields.');
       return;
     }
 
-    setAddresses(prev => {
-      const next = prev.map(addr => {
-        if (addressForm.isDefault) {
-          return { ...addr, tags: addr.tags.filter(tag => tag.toLowerCase() !== 'default') };
-        }
-        return addr;
-      });
+    const payload = {
+      name: addressForm.name.trim(),
+      phone: addressForm.phone.trim(),
+      email: user?.email || '',
+      address_1: addressForm.street.trim(),
+      address_2: addressForm.locality.trim(),
+      city: addressForm.city.trim(),
+      state: addressForm.state.trim(),
+      postcode: addressForm.pincode.trim(),
+      country: resolveCountry(addressForm.state),
+      label: addressForm.type === 'HOME' ? 'Home' : 'Office',
+      is_default_shipping: addressForm.isDefault,
+      is_default_billing: addressForm.isDefault,
+    };
 
-      const typeTag = addressForm.type === 'HOME' ? 'Home' : 'Office';
-      const tags = addressForm.isDefault ? ['Default', typeTag] : [typeTag];
-      const newAddress: Address = {
-        id: Date.now(),
-        name: addressForm.name,
-        tags,
-        line1: addressForm.street,
-        line2: `${addressForm.locality}${addressForm.locality && addressForm.city ? ', ' : ''}${addressForm.city}`,
-        country: resolveCountry(addressForm.state),
-        phone: addressForm.phone,
-      };
+    try {
+      const next = await api.createAddress(payload);
+      setAddresses(next as any);
+      closeAddressModal();
+    } catch (e: any) {
+      window.alert(e?.response?.data?.message || e?.message || 'Could not save address.');
+    }
+  }, [addressForm, closeAddressModal, resolveCountry, user?.email]);
 
-      return [...next, newAddress];
-    });
+  const handleRemoveAddress = useCallback(async (id: string | number) => {
+    try {
+      const next = await api.deleteAddress(id);
+      setAddresses(next as any);
+    } catch (e: any) {
+      window.alert(e?.response?.data?.message || e?.message || 'Could not delete address.');
+    }
+  }, []);
 
-    closeAddressModal();
-  }, [addressForm, closeAddressModal, resolveCountry]);
-
-  const handleRemoveAddress = useCallback((id: number) => {
-    setAddresses(prev => prev.filter(addr => addr.id !== id));
+  const handleSetDefaultAddress = useCallback(async (id: string | number) => {
+    try {
+      const next = await api.setDefaultAddress(id, 'both');
+      setAddresses(next as any);
+    } catch (e: any) {
+      window.alert(e?.response?.data?.message || e?.message || 'Could not set default address.');
+    }
   }, []);
 
   const startEdit = useCallback((field: string, currentValue: string) => {
@@ -557,14 +569,15 @@ export default function Account() {
               {addresses.length > 0 ? (
                 <div className="db-address-grid">
                   {addresses.map(addr => (
-                    <div key={addr.id} className="db-address-card">
+                    <div key={String(addr.id)} className="db-address-card">
                       <div className="db-addr-tags">
-                        {addr.tags.map(tag => (<span key={tag} className={`db-addr-tag tag-${tag.toLowerCase()}`}>{tag}</span>))}
+                        {(addr.tags || []).map((tag: string) => (<span key={tag} className={`db-addr-tag tag-${tag.toLowerCase()}`}>{tag}</span>))}
                       </div>
-                      <button className="remove-btn db-address-remove" onClick={() => handleRemoveAddress(addr.id)} aria-label="Remove address"><i className="bi bi-trash3"></i></button>
+                      <button className="remove-btn db-address-remove" onClick={() => void handleRemoveAddress(addr.id as any)} aria-label="Remove address"><i className="bi bi-trash3"></i></button>
                       <div className="db-addr-name">{addr.name}</div>
                       <div className="db-addr-text">{addr.line1}<br />{addr.line2}<br />{addr.country}</div>
                       <div className="db-addr-phone"><i className="bi bi-telephone" /> {addr.phone}</div>
+                      <button className="db-btn-outline" style={{ marginTop: '0.75rem' }} onClick={() => void handleSetDefaultAddress(addr.id as any)}>Set default</button>
                     </div>
                   ))}
                   <div className="db-add-addr-card" onClick={openAddressModal}><i className="bi bi-geo-alt" /><span>Add another address</span></div>

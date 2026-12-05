@@ -60,13 +60,22 @@ export type MockWishlistItem = {
 };
 
 export type MockAddress = {
-  id: number;
+  id: number | string;
   name: string;
   tags: string[];
   line1: string;
   line2: string;
   country: string;
   phone: string;
+  email?: string;
+  city?: string;
+  state?: string;
+  postcode?: string;
+  address_1?: string;
+  address_2?: string;
+  label?: string;
+  is_default_billing?: boolean;
+  is_default_shipping?: boolean;
 };
 
 export type MockPayment = {

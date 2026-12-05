@@ -155,6 +155,30 @@ export const api = {
     return wpService.getAddresses();
   },
 
+  createAddress: async (payload: any): Promise<Address[]> => {
+    if (isMockMode()) return delay(mockAddresses);
+    if (!isWpConfigured()) throw new Error('Address API is not configured.');
+    return wpService.createAddress(payload);
+  },
+
+  updateAddress: async (id: string | number, payload: any): Promise<Address[]> => {
+    if (isMockMode()) return delay(mockAddresses);
+    if (!isWpConfigured()) throw new Error('Address API is not configured.');
+    return wpService.updateAddress(id, payload);
+  },
+
+  deleteAddress: async (id: string | number, replacementId?: string | number): Promise<Address[]> => {
+    if (isMockMode()) return delay(mockAddresses);
+    if (!isWpConfigured()) throw new Error('Address API is not configured.');
+    return wpService.deleteAddress(id, replacementId);
+  },
+
+  setDefaultAddress: async (id: string | number, type: 'billing' | 'shipping' | 'both' = 'shipping'): Promise<Address[]> => {
+    if (isMockMode()) return delay(mockAddresses);
+    if (!isWpConfigured()) throw new Error('Address API is not configured.');
+    return wpService.setDefaultAddress(id, type);
+  },
+
   getPayments: async (): Promise<Payment[]> => {
     if (isMockMode()) return delay(mockPayments);
     if (!isWpConfigured()) return [];

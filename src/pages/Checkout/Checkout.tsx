@@ -250,7 +250,7 @@ export default function Checkout() {
   const [submitError, setSubmitError] = useState('');
   const [selectedShipping, setSelectedShipping] = useState<ShippingMethod>(defaultShipping.id);
   const [savedAddresses, setSavedAddresses] = useState<Address[]>([]);
-  const [selectedAddressId, setSelectedAddressId] = useState<number | null>(null);
+  const [selectedAddressId, setSelectedAddressId] = useState<string | number | null>(null);
   const [showAddressModal, setShowAddressModal] = useState(false);
   const [addressForm, setAddressForm] = useState<AddressForm>({
     name: '',
@@ -298,41 +298,61 @@ export default function Checkout() {
     setAddressForm(prev => ({ ...prev, [key]: value }));
   };
 
-  const handleSaveAddress = () => {
-    if (!addressForm.name.trim() || !addressForm.phone.trim() || !addressForm.street.trim() || !addressForm.city.trim() || !addressForm.state.trim()) {
+  const handleSaveAddress = async () => {
+    if (!addressForm.name.trim() || !addressForm.phone.trim() || !addressForm.street.trim() || !addressForm.city.trim() || !addressForm.state.trim() || !addressForm.pincode.trim()) {
       window.alert('Please fill out all required address fields.');
       return;
     }
 
-    const tags = [addressForm.type === 'HOME' ? 'Home' : 'Office'];
-    if (addressForm.isDefault) tags.unshift('Default');
-
-    const newAddress: Address = {
-      id: Date.now(),
-      name: addressForm.name,
-      tags,
-      line1: addressForm.street,
-      line2: `${addressForm.locality}${addressForm.locality && addressForm.city ? ', ' : ''}${addressForm.city}`,
+    const payload = {
+      name: addressForm.name.trim(),
+      phone: addressForm.phone.trim(),
+      email: user?.email || '',
+      address_1: addressForm.street.trim(),
+      address_2: addressForm.locality.trim(),
+      city: addressForm.city.trim(),
+      state: addressForm.state.trim(),
+      postcode: addressForm.pincode.trim(),
       country: addressForm.state === 'California' || addressForm.state === 'New York' || addressForm.state === 'Texas' ? 'United States' : 'India',
-      phone: addressForm.phone,
+      label: addressForm.type === 'HOME' ? 'Home' : 'Office',
+      is_default_shipping: addressForm.isDefault,
+      is_default_billing: addressForm.isDefault,
     };
 
-    setSavedAddresses(prev => {
-      const next = addressForm.isDefault ? prev.map(addr => ({ ...addr, tags: addr.tags.filter(tag => tag.toLowerCase() !== 'default') })) : prev;
-      return [...next, newAddress];
-    });
-    setSelectedAddressId(newAddress.id);
-    closeAddressModal();
+    try {
+      const next = await api.createAddress(payload);
+      const normalized = next as any;
+      setSavedAddresses(normalized);
+      const created = normalized[normalized.length - 1];
+      if (created?.id) setSelectedAddressId(created.id);
+      closeAddressModal();
+    } catch (e: any) {
+      window.alert(e?.response?.data?.message || e?.message || 'Could not save address.');
+    }
   };
 
-  const handleSelectAddress = (id: number) => {
+  const handleSelectAddress = (id: string | number) => {
     setSelectedAddressId(id);
   };
 
-  const handleRemoveAddress = (id: number) => {
+  const handleRemoveAddress = async (id: string | number) => {
+    try {
+      if (user) {
+        const next = await api.deleteAddress(id);
+        setSavedAddresses(next as any);
+        if (String(selectedAddressId) === String(id)) {
+          const remaining = (next as any[]).filter((a) => String(a.id) !== String(id));
+          setSelectedAddressId((remaining[0] as any)?.id ?? null);
+        }
+        return;
+      }
+    } catch (e: any) {
+      window.alert(e?.response?.data?.message || e?.message || 'Could not delete address.');
+      return;
+    }
     setSavedAddresses(prev => {
-      const remaining = prev.filter(addr => addr.id !== id);
-      if (selectedAddressId === id) {
+      const remaining = prev.filter(addr => String(addr.id) !== String(id));
+      if (String(selectedAddressId) === String(id)) {
         setSelectedAddressId(remaining.length ? remaining[0].id : null);
       }
       return remaining;
@@ -347,7 +367,7 @@ export default function Checkout() {
     updateQuantity(id, nextQty);
   };
 
-  const selectedAddress = savedAddresses.find((addr) => addr.id === selectedAddressId) || null;
+  const selectedAddress = savedAddresses.find((addr) => String(addr.id) === String(selectedAddressId)) || null;
   const loggedInShippingOption = shippingOptions.find((option) => option.id === selectedShipping) || defaultShipping;
   const loggedInShipping = loggedInShippingOption.price;
   const loggedInTotal = subtotal + loggedInShipping;
@@ -534,8 +554,8 @@ export default function Checkout() {
                 <div className="delivery-header">Delivery Address</div>
                 <div className="delivery-content">
                   {savedAddresses.length > 0 ? savedAddresses.map((addr) => (
-                    <div key={addr.id} className={`address-card${selectedAddressId === addr.id ? ' selected' : ''}`} onClick={() => handleSelectAddress(addr.id)}>
-                      <div className="address-check"><i className={`bi ${selectedAddressId === addr.id ? 'bi-check-lg' : 'bi-circle'}`}></i></div>
+                    <div key={String(addr.id)} className={`address-card${String(selectedAddressId) === String(addr.id) ? ' selected' : ''}`} onClick={() => handleSelectAddress(addr.id)}>
+                      <div className="address-check"><i className={`bi ${String(selectedAddressId) === String(addr.id) ? 'bi-check-lg' : 'bi-circle'}`}></i></div>
                       <div className="address-type">{addr.tags?.find((t: string) => t !== 'Default') || 'HOME'}</div>
                       <div className="address-name">{addr.name}</div>
                       <div className="address-text">{addr.line1}<br />{addr.line2}</div>
