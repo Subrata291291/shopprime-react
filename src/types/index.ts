@@ -39,6 +39,14 @@ export interface CartItem {
 export type WishlistItem = Product;
 
 // ─── Filters ──────────────────────────────────────────────────────────────────
+export interface CategoryOption {
+  id?: number;
+  name: string;
+  slug?: string;
+  image?: string;
+  count?: number;
+}
+
 export interface ShopFilters {
   category: string;
   brands: string[];

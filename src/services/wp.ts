@@ -1,4 +1,4 @@
-import axios from 'axios';
+﻿import axios from 'axios';
 import config, { clearAuthToken, isMockMode, isStoreConfigured, isWpConfigured, setAuthToken } from '../config';
 import type { Product, ShopFilters } from '../types';
 import { mockUser, mockOrders, mockWishlist, mockAddresses, mockPayments } from '../data/mock';
@@ -333,11 +333,19 @@ export const wpService = {
     return data.map(wpProductToProduct);
   },
 
-  async getCategories(): Promise<string[]> {
+  async getCategories(): Promise<import('../types').CategoryOption[]> {
     if (isMockMode()) return [];
     if (!isStoreConfigured()) return [];
     const { data } = await storeApi.get('/products/categories', { params: { per_page: 100 } });
-    return data.map((c: any) => c.name).filter((n: any) => Boolean(n));
+    return (Array.isArray(data) ? data : [])
+      .map((c: any) => ({
+        id: typeof c?.id === 'number' ? c.id : undefined,
+        name: String(c?.name || '').trim(),
+        slug: c?.slug ? String(c.slug) : undefined,
+        image: c?.image?.src ? String(c.image.src) : (c?.image?.thumbnail ? String(c.image.thumbnail) : undefined),
+        count: typeof c?.count === 'number' ? c.count : undefined,
+      }))
+      .filter((c: any) => Boolean(c.name));
   },
 
   async getBrands(): Promise<string[]> {
@@ -628,3 +636,4 @@ export const wpService = {
     return [];
   },
 };
+

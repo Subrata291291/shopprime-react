@@ -1,4 +1,4 @@
-import { useState, useMemo, useCallback, useEffect } from 'react';
+﻿import { useState, useMemo, useCallback, useEffect } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { api } from '../../services/api';
 import ShopSidebar from '../../components/shop/ShopSidebar';
@@ -8,16 +8,17 @@ import ProductSkeleton from '../../components/ui/ProductSkeleton';
 import Breadcrumb from '../../components/ui/Breadcrumb';
 import EmptyState from '../../components/ui/EmptyState';
 import FilterChips from '../../components/ui/FilterChips';
-import type { Product, ShopFilters } from '../../types';
+import type { CategoryOption, Product, ShopFilters } from '../../types';
+import { formatCurrency } from '../../utils/currency';
 
 const PRODUCTS_PER_PAGE = 12;
-const MAX_FILTER_PRICE = 2000;
+const FALLBACK_MAX_FILTER_PRICE = 2000;
 
 const DEFAULT_FILTERS: ShopFilters = {
   category: 'All',
   brands: [],
   minPrice: 0,
-  maxPrice: MAX_FILTER_PRICE,
+  maxPrice: FALLBACK_MAX_FILTER_PRICE,
   minRating: 0,
   sortBy: 'relevance',
 };
@@ -47,9 +48,9 @@ export default function Shop() {
   const [currentPage, setCurrentPage] = useState(1);
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
   const [searchTerm, setSearchTerm] = useState('');
-  const [categories, setCategories] = useState<string[]>([]);
+  const [categories, setCategories] = useState<CategoryOption[]>([]);
   const [brands, setBrands] = useState<string[]>([]);
-  const [priceRangeMax, setPriceRangeMax] = useState(MAX_FILTER_PRICE);
+  const [priceBounds, setPriceBounds] = useState({ min: 0, max: FALLBACK_MAX_FILTER_PRICE });
 
   useEffect(() => {
     setSearchTerm(searchParams.get('search')?.trim() ?? '');
@@ -76,36 +77,36 @@ export default function Shop() {
         const productList = productsResult.status === 'fulfilled' ? (productsResult.value as Product[]) : [];
         setAllProducts(productList);
 
-        const categoryOptions = categoriesResult.status === 'fulfilled' ? categoriesResult.value : [];
-        const brandOptions = brandsResult.status === 'fulfilled' ? brandsResult.value : [];
+        const categoryOptions = categoriesResult.status === 'fulfilled' ? (categoriesResult.value as CategoryOption[]) : [];
+        const brandOptionsResolved = brandsResult.status === 'fulfilled' ? (brandsResult.value as string[]) : [];
 
-        const derivedCategories = categoryOptions.length > 0
-          ? categoryOptions.filter(Boolean)
-          : [...new Set(productList.map((product) => product.category).filter(Boolean))];
-        const derivedBrands = brandOptions.length > 0
-          ? brandOptions.filter((brand): brand is string => Boolean(brand))
+        const derivedCategories: CategoryOption[] = categoryOptions.length > 0
+          ? categoryOptions.filter((c) => Boolean(c?.name))
+          : [...new Set(productList.map((product) => product.category).filter(Boolean))].map((name) => ({ name }));
+        const derivedBrands = brandOptionsResolved.length > 0
+          ? brandOptionsResolved.filter((brand): brand is string => Boolean(brand))
           : [...new Set(productList.map((product) => product.brand).filter((brand): brand is string => Boolean(brand)))];
-        const derivedMaxPrice = productList.length > 0
-          ? Math.max(...productList.map((product) => product.price))
-          : MAX_FILTER_PRICE;
+        const prices = productList.map((product) => product.price).filter((p): p is number => typeof p === 'number' && Number.isFinite(p));
+        const derivedMinPrice = prices.length > 0 ? Math.floor(Math.min(...prices)) : 0;
+        const derivedMaxPrice = prices.length > 0 ? Math.ceil(Math.max(...prices)) : FALLBACK_MAX_FILTER_PRICE;
 
         setCategories(derivedCategories);
         setBrands(derivedBrands);
-        setPriceRangeMax(derivedMaxPrice);
+        setPriceBounds({ min: derivedMinPrice, max: derivedMaxPrice });
 
-        setFilters((prev) => ({
-          ...prev,
-          maxPrice: prev.maxPrice === MAX_FILTER_PRICE ? derivedMaxPrice : prev.maxPrice,
-        }));
-        setAppliedFilters((prev) => ({
-          ...prev,
-          maxPrice: prev.maxPrice === MAX_FILTER_PRICE ? derivedMaxPrice : prev.maxPrice,
-        }));
+        setFilters((prev) => {
+          const wasDefault = prev.maxPrice === FALLBACK_MAX_FILTER_PRICE && prev.minPrice === 0;
+          return wasDefault ? { ...prev, minPrice: derivedMinPrice, maxPrice: derivedMaxPrice } : prev;
+        });
+        setAppliedFilters((prev) => {
+          const wasDefault = prev.maxPrice === FALLBACK_MAX_FILTER_PRICE && prev.minPrice === 0;
+          return wasDefault ? { ...prev, minPrice: derivedMinPrice, maxPrice: derivedMaxPrice } : prev;
+        });
       } catch {
         setAllProducts([]);
         setCategories([]);
         setBrands([]);
-        setPriceRangeMax(MAX_FILTER_PRICE);
+        setPriceBounds({ min: 0, max: FALLBACK_MAX_FILTER_PRICE });
       } finally {
         setLoading(false);
       }
@@ -179,10 +180,11 @@ export default function Shop() {
   }, [filters]);
 
   const handleReset = useCallback(() => {
-    setFilters(DEFAULT_FILTERS);
-    setAppliedFilters(DEFAULT_FILTERS);
+    const reset = { ...DEFAULT_FILTERS, minPrice: priceBounds.min, maxPrice: priceBounds.max };
+    setFilters(reset);
+    setAppliedFilters(reset);
     setCurrentPage(1);
-  }, []);
+  }, [priceBounds]);
 
   const handleSortChange = useCallback((sortBy: ShopFilters['sortBy']) => {
     setAppliedFilters((prev) => {
@@ -210,7 +212,8 @@ export default function Shop() {
   const end = Math.min(currentPage * PRODUCTS_PER_PAGE, filteredProducts.length);
   const hasActiveFilters = appliedFilters.category !== 'All' ||
     appliedFilters.brands.length > 0 ||
-    appliedFilters.maxPrice < MAX_FILTER_PRICE ||
+    appliedFilters.minPrice > priceBounds.min ||
+    appliedFilters.maxPrice < priceBounds.max ||
     appliedFilters.minRating > 0;
   const hasSearchTerm = Boolean(searchTerm);
 
@@ -222,7 +225,8 @@ export default function Shop() {
             filters={filters}
             categories={categories}
             brands={brands}
-            priceRangeMax={priceRangeMax}
+            priceMin={priceBounds.min}
+            priceMax={priceBounds.max}
             onFilterChange={handleFilterChange}
             onApply={handleApplyFilters}
             onReset={handleReset}
@@ -297,7 +301,10 @@ export default function Shop() {
               <FilterChips chips={[
                 ...(appliedFilters.category !== 'All' ? [{ label: appliedFilters.category, type: 'category' as const, onRemove: () => removeFilter({ category: 'All' }) }] : []),
                 ...appliedFilters.brands.map((brand) => ({ label: brand, type: 'brand' as const, onRemove: () => removeFilter({ brands: appliedFilters.brands.filter((item) => item !== brand) }) })),
-                ...(appliedFilters.maxPrice < MAX_FILTER_PRICE ? [{ label: `Under $${appliedFilters.maxPrice.toLocaleString()}`, type: 'price' as const, onRemove: () => removeFilter({ maxPrice: MAX_FILTER_PRICE }) }] : []),
+                ...((appliedFilters.minPrice > priceBounds.min || appliedFilters.maxPrice < priceBounds.max)
+                  ? [{ label: `${formatCurrency(appliedFilters.minPrice, 'INR', 0)} - ${formatCurrency(appliedFilters.maxPrice, 'INR', 0)}`, type: 'price' as const, onRemove: () => removeFilter({ minPrice: priceBounds.min, maxPrice: priceBounds.max }) }]
+                  : []),
+                ...(appliedFilters.minRating > 0 ? [{ label: `${appliedFilters.minRating}★ & up`, type: 'rating' as const, onRemove: () => removeFilter({ minRating: 0 }) }] : []),
               ]}>
                 <button className="clear-all-filters" onClick={handleReset}>Clear All</button>
               </FilterChips>
@@ -344,3 +351,4 @@ export default function Shop() {
     </>
   );
 }
+
