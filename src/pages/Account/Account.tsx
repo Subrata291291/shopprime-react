@@ -217,12 +217,13 @@ export default function Account() {
     if (!deleteTarget) return;
     const target = deleteTarget as any;
     const others = addresses.filter((a: any) => String(a.id) !== String(target.id));
-    if (others.length > 1 && !replacementDefaultId) {
+    const replacementId = replacementDefaultId || (others.length === 1 ? String((others[0] as any).id ?? '') : '');
+    if (others.length > 0 && !replacementId) {
       setAddressStatus({ type: 'error', message: 'Select a replacement default address.' });
       return;
     }
     try {
-      const next = await api.deleteAddress(target.id, replacementDefaultId || undefined);
+      const next = await api.deleteAddress(target.id, replacementId || undefined);
       setAddresses(next as any);
       setAddressStatus({ type: 'success', message: 'Address removed.' });
       setDeleteTarget(null);
@@ -662,7 +663,10 @@ export default function Account() {
       </div>
     )}
 
-      {deleteTarget && (
+      {deleteTarget && (() => {
+        const replacementOptions = addresses.filter((a: any) => String(a.id) !== String((deleteTarget as any).id));
+        const onlyReplacement = replacementOptions.length === 1 ? replacementOptions[0] as any : null;
+        return (
         <div className="modal-overlay" onClick={() => { setDeleteTarget(null); setReplacementDefaultId(''); }}>
           <div className="modal-container" onClick={e => e.stopPropagation()} style={{ maxWidth: 520 }}>
             <div className="modal-header">
@@ -670,12 +674,17 @@ export default function Account() {
               <button className="modal-close" onClick={() => { setDeleteTarget(null); setReplacementDefaultId(''); }} type="button" aria-label="Close"><i className="bi bi-x-lg" /></button>
             </div>
             <div className="modal-body">
-              <p style={{ color: '#cbd5e1' }}>This address is set as default. Choose a replacement default address before removing it.</p>
-              {addresses.filter((a: any) => String(a.id) !== String((deleteTarget as any).id)).length > 1 && (
+              <p style={{ color: '#cbd5e1' }}>
+                {onlyReplacement
+                  ? `This address is set as default. "${onlyReplacement.name} — ${onlyReplacement.line1}" will become the new default address.`
+                  : 'This address is set as default. Choose a replacement default address before removing it.'}
+              </p>
+              {replacementOptions.length > 1 && (
                 <label style={{ display: 'block', color: '#cbd5e1' }}>
                   Replacement default
                   <select className="form-select addr-input" value={replacementDefaultId} onChange={(e) => setReplacementDefaultId(e.target.value)} style={{ marginTop: '0.5rem' }}>
-                    {addresses.filter((a: any) => String(a.id) !== String((deleteTarget as any).id)).map((a: any) => (
+                    <option value="">Select a replacement address</option>
+                    {replacementOptions.map((a: any) => (
                       <option key={String(a.id)} value={String(a.id)}>{a.name} — {a.line1}</option>
                     ))}
                   </select>
@@ -688,7 +697,8 @@ export default function Account() {
             </div>
           </div>
         </div>
-      )}
+        );
+      })()}
 
       {showAddressModal && (
         <div className="modal fade show modal-overlay" id="addAddressModal" tabIndex={-1} aria-labelledby="addAddressModalLabel" aria-modal="true" role="dialog" style={{ display: 'block', paddingLeft: 0 }} onClick={closeAddressModal}>

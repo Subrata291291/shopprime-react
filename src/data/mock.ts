@@ -93,6 +93,7 @@ export type MockPayment = {
 
 // ─── Mock Data ──────────────────────────────────────────────────────────────
 export const mockUser: MockUser = {
+  id: 1001,
   name: 'Subrata Haldar',
   email: 'subrata291291@gmail.com',
   avatar: 'https://i.pravatar.cc/150?img=5',

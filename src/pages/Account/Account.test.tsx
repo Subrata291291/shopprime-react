@@ -1,5 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+﻿import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import Account from './Account';
 import { api } from '../../services/api';
@@ -131,4 +131,68 @@ describe('Account page', () => {
     renderAccount();
     expect((await screen.findAllByText('Could not load orders right now.')).length).toBeGreaterThan(0);
   });
+
+  it('handles default-address deletion with one replacement (auto-selected, no selector)', async () => {
+    vi.mocked(api.getAddresses).mockResolvedValue([
+      { id: 'addr1', name: 'Asha Roy', tags: ['Default', 'Home'], line1: '12 Park Street', line2: 'Kolkata', country: 'IN', phone: '9999999999', is_default_shipping: true, is_default_billing: true },
+      { id: 'addr2', name: 'Asha Office', tags: ['Office'], line1: 'Office Road', line2: 'Mumbai', country: 'IN', phone: '8888888888' },
+    ] as any);
+    vi.mocked(api.deleteAddress).mockResolvedValue([] as any);
+    renderAccount();
+    await screen.findByText('Customer ID');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Addresses' }));
+    const removeButtons = await screen.findAllByLabelText('Remove address');
+    fireEvent.click(removeButtons[0]);
+
+    expect(await screen.findByText('Remove default address')).toBeInTheDocument();
+    expect(screen.getByText(/will become the new default address/i)).toBeInTheDocument();
+    expect(screen.queryByLabelText('Replacement default')).not.toBeInTheDocument();
+
+    const confirmButtons = screen.getAllByRole('button', { name: 'Remove address' });
+    fireEvent.click(confirmButtons[confirmButtons.length - 1]);
+    await waitFor(() => {
+      expect(api.deleteAddress).toHaveBeenCalledWith('addr1', 'addr2');
+    });
+  });
+
+  it('renders deterministic mock customer id when provided by API', async () => {
+    vi.mocked(api.getUser).mockResolvedValue({ id: 1001, name: 'Subrata Haldar', email: 'subrata291291@gmail.com', avatar: '' } as any);
+    renderAccount();
+    expect(await screen.findByText('1001')).toBeInTheDocument();
+  });
+
+  it('handles default-address deletion with multiple replacements and requires selection', async () => {
+    vi.mocked(api.getAddresses).mockResolvedValue([
+      { id: 'addr1', name: 'Asha Roy', tags: ['Default', 'Home'], line1: '12 Park Street', line2: 'Kolkata', country: 'IN', phone: '9999999999', is_default_shipping: true, is_default_billing: true },
+      { id: 'addr2', name: 'Asha Office', tags: ['Office'], line1: 'Office Road', line2: 'Mumbai', country: 'IN', phone: '8888888888' },
+      { id: 'addr3', name: 'Asha Parent', tags: ['Home'], line1: 'Home Road', line2: 'Delhi', country: 'IN', phone: '7777777777' },
+    ] as any);
+    vi.mocked(api.deleteAddress).mockResolvedValue([] as any);
+    renderAccount();
+    await screen.findByText('Customer ID');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Addresses' }));
+    const removeButtons = await screen.findAllByLabelText('Remove address');
+    expect(removeButtons.length).toBe(3);
+    fireEvent.click(removeButtons[0]);
+
+    expect(await screen.findByText('Remove default address')).toBeInTheDocument();
+    expect(screen.getByLabelText('Replacement default')).toBeInTheDocument();
+    const select = screen.getByLabelText('Replacement default') as HTMLSelectElement;
+    expect(select.value).toBe('addr2'); // auto-preselected first
+
+    fireEvent.change(select, { target: { value: '' } });
+    const confirmBtn = () => screen.getAllByRole('button', { name: 'Remove address' }).at(-1)!;
+    fireEvent.click(confirmBtn());
+    expect(api.deleteAddress).not.toHaveBeenCalled();
+    expect(screen.getAllByText('Select a replacement default address.').length).toBeGreaterThan(0);
+
+    fireEvent.change(select, { target: { value: 'addr3' } });
+    fireEvent.click(confirmBtn());
+    await waitFor(() => {
+      expect(api.deleteAddress).toHaveBeenCalledWith('addr1', 'addr3');
+    });
+  });
 });
+
