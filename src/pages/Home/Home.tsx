@@ -57,9 +57,9 @@ export default function Home() {
     const loadHomeProducts = async () => {
       try {
         const [newest, popular, rating, fetchedCategories] = await Promise.all([
-          api.getProducts({ sortBy: 'newest' }),
-          api.getProducts({ sortBy: 'popular' }),
-          api.getProducts({ sortBy: 'rating' }),
+          api.getProducts({ sortBy: 'newest', perPage: 24, page: 1 } as any),
+          api.getProducts({ sortBy: 'popular', perPage: 24, page: 1 } as any),
+          api.getProducts({ sortBy: 'rating', perPage: 24, page: 1 } as any),
           api.getCategories().catch(() => [] as HomeCategory[]),
         ]);
 

@@ -822,25 +822,6 @@ export default function Account() {
                 <div className="db-settings-row">
                   <div><div className="db-settings-row-label">Logout</div><div className="db-settings-row-sub">Logging out revokes the existing authentication token for this session.</div></div>
                 </div>
-                <div className="db-settings-row">
-                  <div><div className="db-settings-row-label">Password change / 2FA</div><div className="db-settings-row-sub">Password change and two-factor authentication are currently unavailable.</div></div>
-                </div>
-
-                <div className="db-card-heading db-card-heading-offset">
-                  <div className="db-settings-group-title">Application Information</div>
-                </div>
-                <div className="db-settings-row">
-                  <div><div className="db-settings-row-label">Application name</div></div>
-                  <div style={{ color: '#e6e9ef', fontSize: '1.3rem' }}>ShopPrime</div>
-                </div>
-                <div className="db-settings-row">
-                  <div><div className="db-settings-row-label">Store currency</div></div>
-                  <div style={{ color: '#e6e9ef', fontSize: '1.3rem' }}>INR</div>
-                </div>
-                <div className="db-settings-row">
-                  <div><div className="db-settings-row-label">Storefront platform</div></div>
-                  <div style={{ color: '#e6e9ef', fontSize: '1.3rem' }}>WordPress + WooCommerce</div>
-                </div>
               </div>
             </section>
           </main>

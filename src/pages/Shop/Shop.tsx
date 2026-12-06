@@ -35,6 +35,7 @@ const SORT_OPTIONS: { value: ShopFilters['sortBy']; label: string }[] = [
 export default function Shop() {
   const [allProducts, setAllProducts] = useState<Product[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
   const [searchParams] = useSearchParams();
   const queryCategory = searchParams.get('category')?.trim() || 'All';
   const [filters, setFilters] = useState<ShopFilters>({
@@ -68,6 +69,7 @@ export default function Shop() {
     const loadShopData = async () => {
       try {
         setLoading(true);
+        setLoadError('');
         const [productsResult, categoriesResult, brandsResult] = await Promise.allSettled([
           api.getProducts(),
           api.getCategories(),
@@ -75,7 +77,13 @@ export default function Shop() {
         ]);
 
         const productList = productsResult.status === 'fulfilled' ? (productsResult.value as Product[]) : [];
-        setAllProducts(productList);
+        if (productsResult.status === 'rejected') {
+          setLoadError('Could not refresh products right now. Please try again.');
+          setAllProducts((prev) => prev.length > 0 ? prev : []);
+        } else {
+          setAllProducts(productList);
+          if (productList.length === 0) setLoadError('');
+        }
 
         const categoryOptions = categoriesResult.status === 'fulfilled' ? (categoriesResult.value as CategoryOption[]) : [];
         const brandOptionsResolved = brandsResult.status === 'fulfilled' ? (brandsResult.value as string[]) : [];
@@ -103,10 +111,10 @@ export default function Shop() {
           return wasDefault ? { ...prev, minPrice: derivedMinPrice, maxPrice: derivedMaxPrice } : prev;
         });
       } catch {
-        setAllProducts([]);
-        setCategories([]);
-        setBrands([]);
-        setPriceBounds({ min: 0, max: FALLBACK_MAX_FILTER_PRICE });
+        setLoadError('Could not load products right now. Please try again.');
+        setAllProducts((prev) => prev.length > 0 ? prev : []);
+        setCategories((prev) => prev.length > 0 ? prev : []);
+        setBrands((prev) => prev.length > 0 ? prev : []);
       } finally {
         setLoading(false);
       }
@@ -246,6 +254,8 @@ export default function Shop() {
                 <div className="shop-subtitle">
                   {loading
                     ? 'Loading products...'
+                    : loadError && filteredProducts.length === 0
+                    ? loadError
                     : filteredProducts.length === 0
                     ? 'No products found'
                     : `Showing ${start}-${end} of ${filteredProducts.length} products`}
@@ -318,13 +328,26 @@ export default function Shop() {
               </div>
             ) : filteredProducts.length === 0 ? (
               <div className="shop-empty-state">
-                <EmptyState
-                  icon="bi-search"
-                  title="No products found"
-                  description="Try adjusting your filters or search terms."
-                  linkTo="/shop"
-                  linkText="Reset Filters"
-                />
+                {loadError ? (
+                  <>
+                    <EmptyState
+                      icon="bi-exclamation-triangle"
+                      title="Could not load products"
+                      description="The product list could not be refreshed right now. Cached products will be used when available. Please try again."
+                      linkTo="/shop"
+                      linkText="Browse Shop"
+                    />
+                    <button type="button" className="btn btn-primary mt-3" onClick={() => window.location.reload()}>Retry</button>
+                  </>
+                ) : (
+                  <EmptyState
+                    icon="bi-search"
+                    title="No products found"
+                    description="Try adjusting your filters or search terms."
+                    linkTo="/shop"
+                    linkText="Reset Filters"
+                  />
+                )}
               </div>
             ) : viewMode === 'grid' ? (
               <div className="products-grid">

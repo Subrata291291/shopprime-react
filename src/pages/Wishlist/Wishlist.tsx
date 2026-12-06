@@ -22,11 +22,15 @@ export default function Wishlist() {
     // Immediately show local items while fetching fresh data
     setProducts(items);
 
-    api.getProducts().then((all: any) => {
+    const ids = items.map((w) => w.id).filter(Boolean);
+    api.getProducts({ include: ids, perPage: Math.max(1, ids.length), page: 1 } as any).then((all: any) => {
       // Ignore stale responses
       if (currentFetchId !== fetchIdRef.current) return;
-      
-      const wishlisted = all.filter((p: any) => items.find((w) => w.id === p.id));
+
+      const list = Array.isArray(all) ? all : [];
+      const wishlisted = ids
+        .map((id) => list.find((p: any) => p.id === id))
+        .filter(Boolean);
       setProducts(wishlisted.length > 0 ? wishlisted : items);
     }).catch(() => {
       if (currentFetchId !== fetchIdRef.current) return;

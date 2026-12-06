@@ -368,12 +368,12 @@ export default function Checkout() {
     }
   };
 
-  const handleChangeQuantity = (id: number, delta: number) => {
-    const item = items.find((i) => i.product.id === id);
+  const handleChangeQuantity = (id: number, delta: number, variationId?: number) => {
+    const item = items.find((i) => i.product.id === id && (variationId ? i.variationId === variationId : true));
     if (!item) return;
     const nextQty = item.quantity + delta;
     if (nextQty < 1) return;
-    updateQuantity(id, nextQty);
+    updateQuantity(id, nextQty, variationId);
   };
 
   const selectedAddress = savedAddresses.find((addr) => String(addr.id) === String(selectedAddressId)) || null;
@@ -446,13 +446,15 @@ export default function Checkout() {
         billingNote: `Paid via ${paymentBrandLabel}`,
         shippingAddress: { name, address: orderAddress, city: orderCity, country: selectedAddress?.country || data.country || 'India' },
         items: items.map((item) => ({
-          id: `${item.product.id}-${item.selectedColor || 'standard'}`,
+          id: `${item.product.id}-${item.variationId || item.selectedColor || 'standard'}`,
           name: item.product.name,
-          image: item.product.image,
-          variant: item.selectedColor || 'Standard',
-          specs: item.selectedColor ? `Color: ${item.selectedColor}` : 'Standard',
+          image: item.variationImage || item.product.image,
+          variant: item.variationLabel || item.selectedColor || 'Standard',
+          specs: item.variationLabel || (item.selectedAttributes && Object.keys(item.selectedAttributes).length ? Object.entries(item.selectedAttributes).map(([k, v]) => `${k}: ${v}`).join(', ') : (item.selectedColor ? `Color: ${item.selectedColor}` : 'Standard')),
           qty: item.quantity,
-          price: item.product.price,
+          price: item.variationPrice ?? item.product.price,
+          variationId: item.variationId,
+          selectedAttributes: item.selectedAttributes,
         })),
         lastSeenPlace: 'Order received at warehouse',
         lastSeenTime: 'Just now',
@@ -623,21 +625,21 @@ export default function Checkout() {
                   <h2 className="section-title">ORDER SUMMARY</h2>
                 </div>
                 {items.map((item) => (
-                  <div key={`${item.product.id}-${item.selectedColor}`} className="order-item">
-                    <div className="item-image"><img src={item.product.image} alt={item.product.name} /></div>
+                  <div key={`${item.product.id}-${item.variationId || item.selectedColor || 'standard'}`} className="order-item">
+                    <div className="item-image"><img src={item.variationImage || item.product.image} alt={item.product.name} /></div>
                     <div className="item-details">
                       <div className="item-name">{item.product.name}</div>
-                      <div className="item-specs">{item.selectedColor ? `Color: ${item.selectedColor}` : ''}</div>
+                      <div className="item-specs">{item.variationLabel || (item.selectedAttributes && Object.keys(item.selectedAttributes).length ? Object.entries(item.selectedAttributes).map(([k, v]) => `${k}: ${v}`).join(', ') : (item.selectedColor ? `Color: ${item.selectedColor}` : 'Standard'))}</div>
                       <div className="item-controls">
                         <div className="qty-control">
-                          <button className="qty-btn" type="button" onClick={() => handleChangeQuantity(item.product.id, -1)}>-</button>
+                          <button className="qty-btn" type="button" onClick={() => handleChangeQuantity(item.product.id, -1, item.variationId)}>-</button>
                           <span className="qty-value">{item.quantity}</span>
-                          <button className="qty-btn" type="button" onClick={() => handleChangeQuantity(item.product.id, 1)}>+</button>
+                          <button className="qty-btn" type="button" onClick={() => handleChangeQuantity(item.product.id, 1, item.variationId)}>+</button>
                         </div>
-                        <button className="remove-btn" type="button" onClick={() => removeFromCart(item.product.id)}>REMOVE</button>
+                        <button className="remove-btn" type="button" onClick={() => removeFromCart(item.product.id, item.variationId)}>REMOVE</button>
                       </div>
                     </div>
-                    <div className="item-price">{formatCurrency(item.product.price * item.quantity)}</div>
+                    <div className="item-price">{formatCurrency((item.variationPrice ?? item.product.price) * item.quantity)}</div>
                   </div>
                 ))}
               </div>

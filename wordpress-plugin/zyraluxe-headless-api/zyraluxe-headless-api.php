@@ -585,17 +585,138 @@ final class Zyra_Luxe_Headless_API {
         if (is_wp_error($order)) return self::error($order->get_error_message(), 500);
         foreach ($items as $item) {
             $product_id = absint($item['product_id'] ?? $item['productId'] ?? 0);
+            $variation_id = absint($item['variation_id'] ?? $item['variationId'] ?? 0);
             $quantity = max(1, absint($item['quantity'] ?? $item['qty'] ?? 1));
             $product = wc_get_product($product_id);
-            if (!$product || !$product->is_purchasable() || !$product->is_in_stock()) {
+            if (!$product) {
                 $order->delete(true);
                 return self::error('One of the selected products is unavailable.', 409);
             }
-            $line_id = $order->add_product($product, $quantity);
+
+            $variation = null;
+            $variation_attributes = [];
+            $raw_attrs = $item['selectedAttributes'] ?? $item['variation'] ?? $item['attributes'] ?? [];
+            if ($variation_id > 0) {
+                $variation = wc_get_product($variation_id);
+                if (!$variation || !$variation->is_type('variation')) {
+                    $order->delete(true);
+                    return self::error('The selected product option is invalid.', 409);
+                }
+                $variation_parent_id = (int) $variation->get_parent_id();
+                if ($variation_parent_id !== $product_id) {
+                    $order->delete(true);
+                    return self::error('The selected product option does not match the product.', 409);
+                }
+                if (!$variation->is_purchasable() || !$variation->is_in_stock()) {
+                    $order->delete(true);
+                    return self::error('The selected product option is unavailable.', 409);
+                }
+
+                $submitted_attrs = [];
+                if (is_array($raw_attrs)) {
+                    $is_list = array_keys($raw_attrs) === range(0, count($raw_attrs) - 1);
+                    if ($is_list) {
+                        foreach ($raw_attrs as $entry) {
+                            if (!is_array($entry)) continue;
+                            $name = isset($entry['attribute']) ? (string) $entry['attribute'] : ((string) ($entry['name'] ?? $entry['key'] ?? ''));
+                            $value = isset($entry['value']) ? (string) $entry['value'] : '';
+                            if ($name === '' || $value === '') continue;
+                            $submitted_attrs[$name] = $value;
+                        }
+                    } else {
+                        foreach ($raw_attrs as $name => $value) {
+                            if (is_array($value)) $value = $value['value'] ?? '';
+                            $name = (string) $name;
+                            $value = (string) $value;
+                            if ($name === '' || $value === '') continue;
+                            $submitted_attrs[$name] = $value;
+                        }
+                    }
+                }
+
+                $variation_attributes = $variation->get_variation_attributes(); // keys like attribute_pa_color
+                foreach ($variation_attributes as $attr_key => $attr_value) {
+                    if ($attr_value === '' || $attr_value === null) {
+                        $submitted = '';
+                        $plain_key = preg_replace('/^attribute_/', '', $attr_key);
+                        foreach ($submitted_attrs as $s_key => $s_val) {
+                            $normalized_s = preg_replace('/^attribute_/', '', (string) $s_key);
+                            if ($normalized_s === $plain_key || wc_sanitize_taxonomy_name($normalized_s) === wc_sanitize_taxonomy_name($plain_key)) {
+                                $submitted = sanitize_text_field((string) $s_val);
+                                break;
+                            }
+                        }
+                        if ($submitted === '') {
+                            $order->delete(true);
+                            return self::error('Please select all product options.', 400);
+                        }
+                        $variation_attributes[$attr_key] = $submitted;
+                        continue;
+                    }
+
+                    $submitted_match = null;
+                    $plain_key = preg_replace('/^attribute_/', '', $attr_key);
+                    foreach ($submitted_attrs as $s_key => $s_val) {
+                        $normalized_s = preg_replace('/^attribute_/', '', (string) $s_key);
+                        $same_key = ($normalized_s === $plain_key) || (wc_sanitize_taxonomy_name($normalized_s) === wc_sanitize_taxonomy_name($plain_key));
+                        if ($same_key) { $submitted_match = (string) $s_val; break; }
+                    }
+                    if ($submitted_match !== null) {
+                        $normalized_submitted = sanitize_title($submitted_match);
+                        $normalized_expected = sanitize_title((string) $attr_value);
+                        if ($normalized_submitted !== $normalized_expected && $submitted_match !== (string) $attr_value) {
+                            $order->delete(true);
+                            return self::error('The selected product option is invalid.', 409);
+                        }
+                    }
+                }
+            } else {
+                if ($product->is_type('variable')) {
+                    $order->delete(true);
+                    return self::error('Please select all product options before adding this product to your order.', 400);
+                }
+                if (!$product->is_purchasable() || !$product->is_in_stock()) {
+                    $order->delete(true);
+                    return self::error('One of the selected products is unavailable.', 409);
+                }
+            }
+
+            $line_id = $variation
+                ? $order->add_product($product, $quantity, ['variation_id' => $variation_id, 'variation' => $variation_attributes])
+                : $order->add_product($product, $quantity);
+            if (!$line_id) {
+                $order->delete(true);
+                return self::error('Could not add one of the selected products to the order.', 500);
+            }
             $line_item = $order->get_item($line_id);
             if ($line_item) {
                 foreach (['selectedColor' => 'Color', 'selectedSize' => 'Size'] as $input => $label) {
                     if (!empty($item[$input])) $line_item->add_meta_data($label, sanitize_text_field((string) $item[$input]), true);
+                }
+                if (is_array($raw_attrs)) {
+                    $is_list = array_keys($raw_attrs) === range(0, count($raw_attrs) - 1);
+                    $pairs = [];
+                    if ($is_list) {
+                        foreach ($raw_attrs as $entry) {
+                            if (!is_array($entry)) continue;
+                            $name = (string) ($entry['name'] ?? $entry['attribute'] ?? $entry['key'] ?? '');
+                            $value = (string) ($entry['value'] ?? '');
+                            if ($name !== '' && $value !== '') $pairs[$name] = $value;
+                        }
+                    } else {
+                        foreach ($raw_attrs as $name => $value) {
+                            if (is_array($value)) $value = $value['value'] ?? '';
+                            $name = (string) $name; $value = (string) $value;
+                            if ($name !== '' && $value !== '') $pairs[$name] = $value;
+                        }
+                    }
+                    foreach ($pairs as $name => $value) {
+                        $label = wc_attribute_label(preg_replace('/^attribute_/', '', $name), $product);
+                        if (!$label) $label = ucwords(str_replace(['pa_', '_', '-'], ['', ' ', ' '], preg_replace('/^attribute_/', '', $name)));
+                        if ($label && $line_item->get_meta($label, true) === '') {
+                            $line_item->add_meta_data($label, sanitize_text_field($value), true);
+                        }
+                    }
                 }
                 $line_item->save();
             }

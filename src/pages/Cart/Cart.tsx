@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { useCart } from '../../context/CartContext';
 import { api } from '../../services/api';
 import CartItemCard from '../../components/ui/CartItemCard';
+import { getCartLineKey } from '../../context/cartReducer';
 import EmptyState from '../../components/ui/EmptyState';
 import Swiper from 'swiper/bundle';
 import ProductCard from '../../components/product/ProductCard';
@@ -15,8 +16,8 @@ export default function Cart() {
   const recommendSwiper = useRef<Swiper | null>(null);
 
   useEffect(() => {
-    api.getProducts({ sortBy: 'popular' }).then((products: any) => {
-      setRecommended(products.slice(0, 8));
+    api.getProducts({ sortBy: 'popular', perPage: 8, page: 1 } as any).then((products: any) => {
+      setRecommended((Array.isArray(products) ? products : []).slice(0, 8));
     }).catch(() => {});
   }, []);
 
@@ -94,7 +95,7 @@ export default function Cart() {
           <div className="cart-items">
             {items.map((item) => (
               <CartItemCard
-                key={`${item.product.id}-${item.selectedColor}`}
+                key={getCartLineKey(item)}
                 item={item}
                 onUpdateQuantity={updateQuantity}
                 onRemove={removeFromCart}

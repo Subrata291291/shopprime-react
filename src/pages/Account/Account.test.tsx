@@ -139,7 +139,7 @@ describe('Account page', () => {
     expect((await screen.findAllByText('Could not load orders right now.')).length).toBeGreaterThan(0);
   });
 
-  it('settings shows real account/app info and no notification toggles', async () => {
+  it('settings shows real account info and no notification toggles', async () => {
     renderAccount();
     await screen.findAllByText('Customer ID');
 
@@ -147,12 +147,12 @@ describe('Account page', () => {
 
     expect(await screen.findByText('Account Information')).toBeInTheDocument();
     expect(screen.getByText('Privacy & Security')).toBeInTheDocument();
-    expect(screen.getByText('Application Information')).toBeInTheDocument();
-    expect(screen.getByText('ShopPrime')).toBeInTheDocument();
-    expect(screen.getByText('INR')).toBeInTheDocument();
-    expect(screen.getByText('WordPress + WooCommerce')).toBeInTheDocument();
     expect(screen.getAllByText('Signed in').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Logout').length).toBeGreaterThan(0);
 
+    expect(screen.queryByText('Application Information')).not.toBeInTheDocument();
+    expect(screen.queryByText('Storefront platform')).not.toBeInTheDocument();
+    expect(screen.queryByText('Password change / 2FA')).not.toBeInTheDocument();
     expect(screen.queryByText(/Email Notifications/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/Push Notifications/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/SMS Notifications/i)).not.toBeInTheDocument();

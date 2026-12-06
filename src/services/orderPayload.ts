@@ -33,8 +33,16 @@ export function buildCheckoutOrderPayload(input: CheckoutOrderPayloadInput): Rec
   return {
     items: input.items.map((item) => ({
       product: item.product,
+      product_id: item.product.id,
       quantity: item.quantity,
       selectedColor: item.selectedColor,
+      selectedSize: item.selectedSize,
+      variation_id: item.variationId,
+      variationId: item.variationId,
+      selectedAttributes: item.selectedAttributes,
+      variation: item.selectedAttributes,
+      variationLabel: item.variationLabel,
+      variationPrice: item.variationPrice,
     })),
     shippingMethod: input.shippingMethod,
     shippingCost: input.shippingCost,

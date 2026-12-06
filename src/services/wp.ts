@@ -2,6 +2,7 @@
 import config, { clearAuthToken, isMockMode, isStoreConfigured, isWpConfigured, setAuthToken } from '../config';
 import type { Product, ShopFilters } from '../types';
 import { mockUser, mockOrders, mockWishlist, mockAddresses, mockPayments } from '../data/mock';
+import { getOrFetchCached, buildCatalogCacheKey, CATALOG_CACHE_TTL, isRateLimitError, getRetryAfterMs } from './catalogCache';
 
 const wpApi = axios.create({
   baseURL: config.wpUrl ? `${config.wpUrl}/wp-json` : '',
@@ -204,13 +205,46 @@ export function wpProductToProduct(wp: any): Product {
     return undefined;
   };
 
+  const parseOptionLabel = (opt: any): string => {
+    if (opt && typeof opt === 'object') return normalizeText(opt.name ?? opt.value ?? opt.label ?? opt.slug ?? '');
+    return normalizeText(opt);
+  };
+
   const parsedAttributes = Array.isArray(wp.attributes)
     ? wp.attributes
-        .filter((attr: any) => (attr.name || attr.label) && Array.isArray(attr.options) && attr.options.length)
-        .map((attr: any) => ({
-          label: normalizeText(attr.label || attr.name),
-          options: attr.options.map((option: unknown) => normalizeText(option)),
-        }))
+        .filter((attr: any) => (attr.name || attr.label) && (Array.isArray(attr.options) && attr.options.length || Array.isArray(attr.terms) && attr.terms.length))
+        .map((attr: any) => {
+          const rawOptions = Array.isArray(attr.terms) && attr.terms.length ? attr.terms : (Array.isArray(attr.options) ? attr.options : []);
+          return {
+            label: normalizeText(attr.label || attr.name),
+            options: rawOptions.map((option: unknown) => parseOptionLabel(option)).filter(Boolean),
+          };
+        })
+        .filter((attr: any) => attr.label && attr.options.length)
+    : [];
+
+  const variationAttributes = Array.isArray(wp.attributes)
+    ? wp.attributes
+        .filter((attr: any) => (attr.variation === true || attr.has_variations === true || wp.type === 'variable') && (Array.isArray(attr.options) && attr.options.length || Array.isArray(attr.terms) && attr.terms.length))
+        .map((attr: any) => {
+          const rawOptions = Array.isArray(attr.terms) && attr.terms.length ? attr.terms : (Array.isArray(attr.options) ? attr.options : []);
+          const options = rawOptions
+            .map((option: any) => {
+              const label = parseOptionLabel(option);
+              const value = typeof option === 'object' && option ? String(option.slug ?? option.name ?? option.value ?? label) : String(option ?? label);
+              return { value, label: label || value };
+            })
+            .filter((o: any) => o.label);
+          const name = String(attr.taxonomy || attr.name || attr.label || '').trim();
+          return {
+            id: typeof attr.id === 'number' ? attr.id : undefined,
+            name,
+            label: normalizeText(attr.label || attr.name),
+            taxonomy: attr.taxonomy ? String(attr.taxonomy) : undefined,
+            options,
+          };
+        })
+        .filter((attr: any) => attr.label && attr.options.length)
     : [];
 
   const attributeSpecs = parsedAttributes.map((attr: { label: string; options: string[] }) => ({
@@ -224,6 +258,36 @@ export function wpProductToProduct(wp: any): Product {
   const categoryIds = Array.isArray(wp.categories)
     ? wp.categories.map((category: any) => Number(category.id)).filter((id: number) => Number.isFinite(id))
     : [];
+
+  const variationData = Array.isArray(wp.variations)
+    ? wp.variations.map((v: any) => {
+        if (typeof v === 'number') return { id: v, attributes: [], price: 0, inStock: true };
+        const vIsStore = !!v?.prices;
+        const vMinor = vIsStore ? Math.pow(10, Number(v?.prices?.currency_minor_unit ?? 2)) : 1;
+        const vPriceRaw = vIsStore ? v?.prices?.price : (v?.price ?? v?.regular_price ?? 0);
+        const vRegularRaw = vIsStore ? v?.prices?.regular_price : (v?.regular_price ?? 0);
+        const vSaleRaw = vIsStore ? v?.prices?.sale_price : (v?.sale_price ?? 0);
+        const attrs = Array.isArray(v?.attributes)
+          ? v.attributes.map((a: any) => ({
+              name: String(a?.name ?? a?.attribute ?? a?.id ?? '').trim(),
+              value: String(a?.value ?? a?.option ?? '').trim(),
+            })).filter((a: any) => a.name && a.value)
+          : [];
+        return {
+          id: Number(v?.id),
+          attributes: attrs,
+          price: vPriceRaw === '' || vPriceRaw === undefined || vPriceRaw === null ? 0 : Number(vPriceRaw) / vMinor,
+          regularPrice: vRegularRaw ? Number(vRegularRaw) / vMinor : undefined,
+          salePrice: vSaleRaw ? Number(vSaleRaw) / vMinor : undefined,
+          image: v?.image?.src || v?.images?.[0]?.src || undefined,
+          images: Array.isArray(v?.images) ? v.images.map((i: any) => i?.src).filter(Boolean) : (v?.image?.src ? [v.image.src] : undefined),
+          inStock: v?.is_in_stock !== undefined ? !!v.is_in_stock : (v?.stock_status ? v.stock_status === 'instock' || v.stock_status === 'onbackorder' : true),
+          stockQuantity: typeof v?.stock_quantity === 'number' ? v.stock_quantity : (v?.stock_quantity === null ? null : undefined),
+          sku: v?.sku ? String(v.sku) : undefined,
+          isPurchasable: v?.is_purchasable !== undefined ? !!v.is_purchasable : undefined,
+        };
+      }).filter((v: any) => Number.isFinite(v.id) && v.id > 0)
+    : undefined;
 
   return {
     id: wp.id,
@@ -241,7 +305,8 @@ export function wpProductToProduct(wp: any): Product {
     categoryIds,
     brand: meta.brand || wp.brands?.[0]?.name || '',
     description: wp.short_description?.replace(/<[^>]+>/g, '') || '',
-    inStock: wp.stock_status === 'instock',
+    inStock: wp.is_in_stock !== undefined ? !!wp.is_in_stock : (wp.stock_status === 'instock'),
+    stockQuantity: typeof wp.stock_quantity === 'number' ? wp.stock_quantity : (wp.stock_quantity === null ? null : undefined),
     isPreOrder: wp.stock_status === 'onbackorder',
     colors: parseJsonArray(meta.colors),
     sizes: parseJsonArray(meta.sizes),
@@ -251,6 +316,9 @@ export function wpProductToProduct(wp: any): Product {
     highlights,
     specs,
     attributes: parsedAttributes,
+    variationAttributes: variationAttributes.length ? variationAttributes : undefined,
+    variations: variationData && variationData.length ? variationData : undefined,
+    type: wp.type || undefined,
   };
 }
 
@@ -319,20 +387,23 @@ const normalizeAddressList = (data: any): any[] => {
 
 export const wpService = {
   // ─── Products ──────────────────────────────────────────────────────
-  async getProducts(filters?: Partial<ShopFilters>): Promise<Product[]> {
+  async getProducts(filters?: Partial<ShopFilters> & { page?: number; perPage?: number; search?: string; include?: number[]; categoryId?: number; slug?: string }): Promise<Product[]> {
     if (isMockMode()) return [];
     if (!isStoreConfigured()) return [];
 
-    const params: any = { per_page: 100 };
+    const params: any = { per_page: Math.min(100, Math.max(1, Number(filters?.perPage || 100))) };
     if (filters?.category && filters.category !== 'All') {
-      params.category = filters.category;
+      // If numeric ID is passed as string/number, use it; otherwise pass as category slug/name.
+      const cat = filters.category as any;
+      if (typeof cat === 'number' || /^d+$/.test(String(cat))) params.category = String(cat);
+      else params.category = String(cat);
     }
-    if (filters?.maxPrice) {
-      params.max_price = filters.maxPrice;
-    }
-    if (filters?.minRating) {
-      params.min_rating = filters.minRating;
-    }
+    if ((filters as any)?.categoryId) params.category = String((filters as any).categoryId);
+    if ((filters as any)?.maxPrice !== undefined && (filters as any)?.maxPrice !== null && (filters as any)?.maxPrice !== '') params.max_price = (filters as any).maxPrice;
+    if ((filters as any)?.minPrice !== undefined && (filters as any)?.minPrice !== null && (filters as any)?.minPrice !== 0) params.min_price = (filters as any).minPrice;
+    if ((filters as any)?.minRating) params.min_rating = (filters as any).minRating;
+    if ((filters as any)?.search) params.search = String((filters as any).search);
+    if (Array.isArray((filters as any)?.include) && (filters as any).include.length > 0) params.include = (filters as any).include.join(',');
     if (filters?.sortBy) {
       const sortMap: Record<string, string> = {
         'price-asc': 'price', 'price-desc': 'price-desc',
@@ -344,54 +415,146 @@ export const wpService = {
       if (filters.sortBy === 'price-desc') params.order = 'desc';
     }
 
-    const allProducts: any[] = [];
-    let page = 1;
+    const requestedPage = (filters as any)?.page ? Math.max(1, Number((filters as any).page)) : undefined;
+    const singlePageOnly = requestedPage !== undefined;
+    const ttl = (filters as any)?.search ? CATALOG_CACHE_TTL.searchMs : CATALOG_CACHE_TTL.productListMs;
+    const cacheKey = buildCatalogCacheKey('products', { ...params, page: requestedPage ?? 'all', mode: singlePageOnly ? 'page' : 'all' });
 
-    while (true) {
-      const { data } = await storeApi.get('/products', { params: { ...params, page } });
-      if (!data.length) break;
+    const fetchProducts = async () => {
+      const allProducts: any[] = [];
+      let page = requestedPage ?? 1;
 
-      allProducts.push(...data);
-      if (data.length < 100) break;
-      page += 1;
+      while (true) {
+        try {
+          const { data } = await storeApi.get('/products', { params: { ...params, page } });
+          if (!Array.isArray(data) || data.length === 0) break;
+
+          allProducts.push(...data);
+          if (singlePageOnly) break;
+          if (data.length < params.per_page) break;
+          page += 1;
+        } catch (error) {
+          if (isRateLimitError(error)) {
+            const retryAfter = getRetryAfterMs(error);
+            (error as any).__retryAfterMs = retryAfter;
+          }
+          throw error;
+        }
+      }
+
+      return allProducts.map(wpProductToProduct);
+    };
+
+    try {
+      const result = await getOrFetchCached<Product[]>(cacheKey, ttl, fetchProducts, { allowStaleOnError: true });
+      return result.data;
+    } catch {
+      // Last fallback: return stale/empty safely handled by callers.
+      return [];
     }
-
-    return allProducts.map(wpProductToProduct);
   },
 
   async getProduct(id: number): Promise<Product | null> {
     if (isMockMode()) return null;
     if (!isStoreConfigured()) return null;
+    const key = buildCatalogCacheKey('product', { id });
     try {
-      const { data } = await storeApi.get(`/products/${id}`);
-      return wpProductToProduct(data);
+      const result = await getOrFetchCached<Product | null>(key, CATALOG_CACHE_TTL.productDetailMs, async () => {
+        const { data } = await storeApi.get(`/products/${id}`);
+        const product = wpProductToProduct(data);
+        if (product && product.type === 'variable') {
+          try {
+            const variations = await this.getProductVariations(id);
+            if (variations.length > 0) product.variations = variations;
+          } catch {
+            // keep product without expanded variations
+          }
+        }
+        return product;
+      }, { allowStaleOnError: true });
+      return result.data;
     } catch {
       return null;
+    }
+  },
+
+  async getProductVariations(id: number): Promise<import('../types').ProductVariation[]> {
+    if (isMockMode()) return [];
+    if (!isStoreConfigured()) return [];
+    const key = buildCatalogCacheKey('product-variations', { id, per_page: 100 });
+    try {
+      const result = await getOrFetchCached<import('../types').ProductVariation[]>(key, CATALOG_CACHE_TTL.productVariationsMs, async () => {
+        const { data } = await storeApi.get(`/products/${id}/variations`, { params: { per_page: 100 } });
+        const list = Array.isArray(data) ? data : [];
+        return list.map((v: any) => {
+          const vIsStore = !!v?.prices;
+          const vMinor = vIsStore ? Math.pow(10, Number(v?.prices?.currency_minor_unit ?? 2)) : 1;
+          const vPriceRaw = vIsStore ? v?.prices?.price : (v?.price ?? v?.regular_price ?? 0);
+          const vRegularRaw = vIsStore ? v?.prices?.regular_price : (v?.regular_price ?? 0);
+          const vSaleRaw = vIsStore ? v?.prices?.sale_price : (v?.sale_price ?? 0);
+          const attrs = Array.isArray(v?.attributes)
+            ? v.attributes.map((a: any) => ({
+                name: String(a?.name ?? a?.attribute ?? a?.id ?? '').trim(),
+                value: String(a?.value ?? a?.option ?? '').trim(),
+              })).filter((a: any) => a.name && a.value)
+            : [];
+          return {
+            id: Number(v?.id),
+            attributes: attrs,
+            price: vPriceRaw === '' || vPriceRaw === undefined || vPriceRaw === null ? 0 : Number(vPriceRaw) / vMinor,
+            regularPrice: vRegularRaw ? Number(vRegularRaw) / vMinor : undefined,
+            salePrice: vSaleRaw ? Number(vSaleRaw) / vMinor : undefined,
+            image: v?.image?.src || v?.images?.[0]?.src || undefined,
+            images: Array.isArray(v?.images) ? v.images.map((i: any) => i?.src).filter(Boolean) : (v?.image?.src ? [v.image.src] : undefined),
+            inStock: v?.is_in_stock !== undefined ? !!v.is_in_stock : (v?.stock_status ? v.stock_status === 'instock' || v.stock_status === 'onbackorder' : true),
+            stockQuantity: typeof v?.stock_quantity === 'number' ? v.stock_quantity : (v?.stock_quantity === null ? null : undefined),
+            sku: v?.sku ? String(v.sku) : undefined,
+            isPurchasable: v?.is_purchasable !== undefined ? !!v.is_purchasable : undefined,
+          };
+        }).filter((v: any) => Number.isFinite(v.id) && v.id > 0);
+      }, { allowStaleOnError: true });
+      return result.data;
+    } catch {
+      return [];
     }
   },
 
   async getRelatedProducts(id: number, limit = 5): Promise<Product[]> {
     if (isMockMode()) return [];
     if (!isStoreConfigured()) return [];
-    const { data } = await storeApi.get('/products', {
-      params: { related: id, per_page: limit },
-    });
-    return data.map(wpProductToProduct);
+    const key = buildCatalogCacheKey('related-products', { id, limit });
+    try {
+      const result = await getOrFetchCached<Product[]>(key, CATALOG_CACHE_TTL.productListMs, async () => {
+        const { data } = await storeApi.get('/products', { params: { related: id, per_page: limit } });
+        return (Array.isArray(data) ? data : []).map(wpProductToProduct);
+      }, { allowStaleOnError: true });
+      return result.data;
+    } catch {
+      return [];
+    }
   },
 
   async getCategories(): Promise<import('../types').CategoryOption[]> {
     if (isMockMode()) return [];
     if (!isStoreConfigured()) return [];
-    const { data } = await storeApi.get('/products/categories', { params: { per_page: 100 } });
-    return (Array.isArray(data) ? data : [])
-      .map((c: any) => ({
-        id: typeof c?.id === 'number' ? c.id : undefined,
-        name: String(c?.name || '').trim(),
-        slug: c?.slug ? String(c.slug) : undefined,
-        image: c?.image?.src ? String(c.image.src) : (c?.image?.thumbnail ? String(c.image.thumbnail) : undefined),
-        count: typeof c?.count === 'number' ? c.count : undefined,
-      }))
-      .filter((c: any) => Boolean(c.name));
+    const key = buildCatalogCacheKey('categories', { per_page: 100 });
+    try {
+      const result = await getOrFetchCached<import('../types').CategoryOption[]>(key, CATALOG_CACHE_TTL.categoriesMs, async () => {
+        const { data } = await storeApi.get('/products/categories', { params: { per_page: 100 } });
+        return (Array.isArray(data) ? data : [])
+          .map((c: any) => ({
+            id: typeof c?.id === 'number' ? c.id : undefined,
+            name: String(c?.name || '').trim(),
+            slug: c?.slug ? String(c.slug) : undefined,
+            image: c?.image?.src ? String(c.image.src) : (c?.image?.thumbnail ? String(c.image.thumbnail) : undefined),
+            count: typeof c?.count === 'number' ? c.count : undefined,
+          }))
+          .filter((c: any) => Boolean(c.name));
+      }, { allowStaleOnError: true });
+      return result.data;
+    } catch {
+      return [];
+    }
   },
 
   async getBrands(): Promise<string[]> {

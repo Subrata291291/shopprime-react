@@ -28,15 +28,19 @@ const Footer = memo(function Footer() {
   ]);
 
   useEffect(() => {
-    api.getProducts().then((products: any) => {
-      const list = Array.isArray(products) ? products : [];
-      const cats = [...new Set(list.map((p: any) => p.category).filter(Boolean))] as string[];
+    let active = true;
+    api.getCategories().then((categories: any) => {
+      if (!active) return;
+      const list = Array.isArray(categories) ? categories : [];
       const links: FooterLink[] = [{ label: 'All Products', to: '/shop' }];
-      cats.slice(0, 4).forEach((cat: string) => {
-        links.push({ label: cat, to: `/shop?category=${encodeURIComponent(cat)}` });
+      list.slice(0, 4).forEach((cat: any) => {
+        const name = String(cat?.name || '').trim();
+        if (!name) return;
+        links.push({ label: name, to: `/shop?category=${encodeURIComponent(name)}` });
       });
       setShoppingLinks(links);
     }).catch(() => {});
+    return () => { active = false; };
   }, []);
 
   const renderLink = (link: FooterLink) => (

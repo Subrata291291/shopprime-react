@@ -64,8 +64,16 @@ describe('buildCheckoutOrderPayload', () => {
     expect(payload.items).toEqual([
       {
         product: item.product,
+        product_id: 101,
         quantity: 2,
         selectedColor: 'Red',
+        selectedSize: undefined,
+        variation_id: undefined,
+        variationId: undefined,
+        selectedAttributes: undefined,
+        variation: undefined,
+        variationLabel: undefined,
+        variationPrice: undefined,
       },
     ]);
   });

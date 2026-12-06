@@ -7,20 +7,39 @@ import { useWishlist } from '../../context/WishlistContext';
 import { formatProductPrice } from '../../utils/currency';
 import Swiper from 'swiper/bundle';
 
-/* Colour map — matches the HTML's --swatch CSS variable approach */
+/* Colour resolution: prefer explicit color values, then known names, then safe fallback. */
 const COLOR_HEX: Record<string, string> = {
-  'black': '#0d0d10',
-  'space gray': '#4a4a4a',
-  'silver': '#c9c6bd',
-  'midnight': '#1a1a2e',
-  'midnight black': '#0d0d10',
-  'pearl white': '#f0f0f0',
-  'white': '#ffffff',
-  'navy': '#1b2a4a',
-  'rose gold': '#e8c4b8',
-  'storm blue': '#5b6578',
+  black: '#111111', white: '#f5f5f5', red: '#d83a3a', blue: '#2f6fed', green: '#2fa76a', yellow: '#f2c94c',
+  orange: '#f2994a', pink: '#e89ab5', purple: '#7b5bd6', violet: '#7b5bd6', brown: '#7a4a2f', beige: '#d8c3a5',
+  grey: '#9aa0a6', gray: '#9aa0a6', silver: '#c9ccd1', gold: '#d4af37', navy: '#1b2a4a', maroon: '#7a1f2b',
+  teal: '#2a9d8f', turquoise: '#40c4c4', cyan: '#44bcd8', magenta: '#c44dbb', olive: '#7d8b3a', cream: '#efe6d5',
+  'off white': '#f3efe8', 'off-white': '#f3efe8', ivory: '#f6f0df', charcoal: '#3a3a3a', 'space gray': '#6b6f76',
+  'space grey': '#6b6f76', midnight: '#1a1a2e', 'midnight black': '#121318', 'pearl white': '#f0eee9',
+  'rose gold': '#d9a89a', 'storm blue': '#5b6578', 'light blue': '#8ecae6', 'dark blue': '#1f3f73',
+  'light green': '#9ad59a', 'dark green': '#245c3a', 'sky blue': '#87ceeb', 'baby pink': '#f4bfd0',
+  'hot pink': '#e85ca0', wine: '#6d1f35', burgundy: '#6d1f35', peach: '#f2b8a0', lavender: '#c7b8ea',
+  mint: '#bfead6', aqua: '#7fdde3', copper: '#b87333', bronze: '#a97142', multicolor: '#999999', multi: '#999999',
 };
-const getSwatchColor = (color: string) => COLOR_HEX[color.toLowerCase()] || '#333';
+const normalizeColorKey = (value: string) => String(value || '').trim().toLowerCase().replace(/[_\s]+/g, ' ').replace(/\s*-\s*/g, '-');
+const isCssColor = (value: string) => /^#([0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(value) || /^(rgb|hsl)a?\(/i.test(value);
+const splitMultiColor = (value: string) => String(value || '').split(/\s*(?:\/|&|\+|\band\b|\bwith\b)\s*/i).map((p) => p.trim()).filter(Boolean);
+const resolveSwatchBackground = (raw: string): string => {
+  const value = String(raw || '').trim();
+  if (!value) return 'linear-gradient(135deg, #d1d5db 0%, #7b8088 100%)';
+  if (isCssColor(value)) return value;
+  const parts = splitMultiColor(value);
+  if (parts.length > 1) {
+    const colors = parts.map((p) => {
+      const key = normalizeColorKey(p);
+      if (isCssColor(p)) return p;
+      return COLOR_HEX[key] || COLOR_HEX[key.replace(/-/g, ' ')] || '';
+    }).filter(Boolean);
+    if (colors.length >= 2) return `linear-gradient(135deg, ${colors[0]} 0%, ${colors[0]} 50%, ${colors[1]} 50%, ${colors[1]} 100%)`;
+  }
+  const key = normalizeColorKey(value);
+  return COLOR_HEX[key] || COLOR_HEX[key.replace(/-/g, ' ')] || 'linear-gradient(135deg, #d1d5db 0%, #7b8088 100%)';
+};
+const getSwatchColor = (color: string) => resolveSwatchBackground(color);
 
 
 
@@ -181,11 +200,19 @@ export default function ProductDetails() {
   const [product, setProduct] = useState<any>(null);
   const [loadingProduct, setLoadingProduct] = useState(true);
   const [relatedProducts, setRelatedProducts] = useState<any[]>([]);
-  const images = useMemo(() => product ? product.images ?? [product.image] : [], [product]);
+  const imagesBase = useMemo(() => {
+    if (!product) return [];
+    return product.images?.length ? product.images : [product.image];
+  }, [product]);
 
   const [selectedColor, setSelectedColor] = useState<string | undefined>(undefined);
   const [quantity, setQuantity] = useState(1);
   const [addedToCart, setAddedToCart] = useState(false);
+  const [selectedAttributes, setSelectedAttributes] = useState<Record<string, string>>({});
+  const [variationError, setVariationError] = useState('');
+  const [lightboxOpen, setLightboxOpen] = useState(false);
+  const [lightboxIndex, setLightboxIndex] = useState(0);
+  const [zoomStyle, setZoomStyle] = useState<{ origin: string; scale: number }>({ origin: 'center center', scale: 1 });
 
   useEffect(() => {
     const productId = Number(id);
@@ -212,13 +239,160 @@ export default function ProductDetails() {
   const thumbsSwiper = useRef<Swiper | null>(null);
   const relatedSwiper = useRef<Swiper | null>(null);
 
+
   // Sync selected color and quantity when product changes
   useEffect(() => {
     if (product) {
       setSelectedColor(product.colors?.[0]);
       setQuantity(1);
+      setSelectedAttributes({});
+      setVariationError('');
     }
   }, [product]);
+
+  const isVariable = product?.type === 'variable';
+  const variationAttributes = useMemo(() => {
+    if (!product || !isVariable) return [];
+    if (Array.isArray(product.variationAttributes) && product.variationAttributes.length > 0) return product.variationAttributes;
+    // Fallback: derive from variations
+    const map = new Map<string, { id?: number; name: string; label: string; taxonomy?: string; options: { value: string; label: string }[] }>();
+    (product.variations || []).forEach((v: any) => {
+      (v.attributes || []).forEach((a: any) => {
+        const name = String(a.name || '').trim();
+        if (!name) return;
+        const key = name.toLowerCase();
+        if (!map.has(key)) map.set(key, { name, label: name.replace(/^pa_/, '').replace(/[_-]+/g, ' ').replace(/\b\w/g, (m: string) => m.toUpperCase()), options: [] });
+        const entry = map.get(key)!;
+        const value = String(a.value || '').trim();
+        if (value && !entry.options.some((o) => o.value.toLowerCase() === value.toLowerCase() || o.label.toLowerCase() === value.toLowerCase())) {
+          entry.options.push({ value, label: value });
+        }
+      });
+    });
+    return Array.from(map.values());
+  }, [product, isVariable]);
+
+  const normalizeAttrName = (name: string) => String(name || '').toLowerCase().replace(/^attribute_/, '').replace(/^pa_/, '').replace(/[^a-z0-9]+/g, '');
+  const normalizeAttrValue = (value: string) => String(value || '').trim().toLowerCase();
+
+  const selectedVariation = useMemo(() => {
+    if (!isVariable || !variationAttributes.length) return null;
+    const allSelected = variationAttributes.every((attr: any) => !!selectedAttributes[attr.name]);
+    if (!allSelected) return null;
+    const variations = product?.variations || [];
+    if (!variations.length) return null;
+    const matches = (v: any, attrs: Record<string, string>) => {
+      const vAttrs = Array.isArray(v.attributes) ? v.attributes : [];
+      return variationAttributes.every((attr: any) => {
+        const selected = attrs[attr.name] ?? attrs[attr.label];
+        if (!selected) return false;
+        const match = vAttrs.find((va: any) => {
+          const vaName = normalizeAttrName(va.name);
+          const attrName = normalizeAttrName(attr.name);
+          const attrLabel = normalizeAttrName(attr.label);
+          return vaName === attrName || vaName === attrLabel || vaName.endsWith(attrName) || attrName.endsWith(vaName);
+        });
+        if (!match) return false;
+        return normalizeAttrValue(match.value) === normalizeAttrValue(selected);
+      });
+    };
+    return variations.find((v: any) => matches(v, selectedAttributes)) || null;
+  }, [isVariable, variationAttributes, selectedAttributes, product?.variations]);
+
+  const previewVariation = useMemo(() => {
+    if (!isVariable) return null;
+    const variations = product?.variations || [];
+    if (!variations.length) return null;
+    if (selectedVariation) return selectedVariation;
+    const selectedEntries = Object.entries(selectedAttributes).filter(([, v]) => !!v);
+    if (selectedEntries.length === 0) return null;
+    const matchesPartial = (v: any) => {
+      const vAttrs = Array.isArray(v.attributes) ? v.attributes : [];
+      return variationAttributes.every((attr: any) => {
+        const selected = selectedAttributes[attr.name] ?? selectedAttributes[attr.label];
+        if (!selected) return true;
+        const match = vAttrs.find((va: any) => {
+          const vaName = normalizeAttrName(va.name);
+          const attrName = normalizeAttrName(attr.name);
+          const attrLabel = normalizeAttrName(attr.label);
+          return vaName === attrName || vaName === attrLabel || vaName.endsWith(attrName) || attrName.endsWith(vaName);
+        });
+        if (!match) return false;
+        return normalizeAttrValue(match.value) === normalizeAttrValue(selected);
+      });
+    };
+    return variations.find((v: any) => matchesPartial(v)) || null;
+  }, [isVariable, selectedVariation, selectedAttributes, product?.variations, variationAttributes]);
+
+  const allVariationAttributesSelected = isVariable ? (variationAttributes.length > 0 && variationAttributes.every((attr: any) => !!selectedAttributes[attr.name])) : true;
+
+  const isOptionAvailable = (attrName: string, optionValue: string) => {
+    if (!isVariable) return true;
+    const variations = product?.variations || [];
+    if (!variations.length) return true; // unknown; don't block
+    const probe = { ...selectedAttributes, [attrName]: optionValue };
+    return variations.some((v: any) => {
+      const vAttrs = Array.isArray(v.attributes) ? v.attributes : [];
+      const matchesSelected = Object.entries(probe).every(([name, value]) => {
+        if (!value) return true;
+        const match = vAttrs.find((va: any) => {
+          const vaName = normalizeAttrName(va.name);
+          const n = normalizeAttrName(name);
+          return vaName === n || vaName.endsWith(n) || n.endsWith(vaName) || normalizeAttrName(variationAttributes.find((a: any) => a.name === name)?.label || '') === vaName;
+        });
+        if (!match) return false;
+        return normalizeAttrValue(match.value) === normalizeAttrValue(value);
+      });
+      return matchesSelected && v.inStock !== false && v.isPurchasable !== false;
+    });
+  };
+
+  const effectivePrice = selectedVariation?.price || product?.price || 0;
+  const effectiveOriginalPrice = selectedVariation?.regularPrice && selectedVariation.salePrice && selectedVariation.regularPrice > selectedVariation.salePrice
+    ? selectedVariation.regularPrice
+    : (selectedVariation ? undefined : product?.originalPrice);
+  const effectiveInStock = isVariable
+    ? (selectedVariation ? (selectedVariation.inStock && selectedVariation.isPurchasable !== false) : false)
+    : (product?.inStock ?? true);
+  const effectiveStockQty = selectedVariation?.stockQuantity ?? product?.stockQuantity;
+  const effectiveSku = selectedVariation?.sku || product?.sku;
+  const maxQty = typeof effectiveStockQty === 'number' && effectiveStockQty > 0 ? effectiveStockQty : 99;
+  useEffect(() => {
+    if (quantity > maxQty) setQuantity(maxQty);
+  }, [maxQty, quantity]);
+  const images = useMemo(() => {
+    const base = imagesBase.length ? imagesBase : (product?.image ? [product.image] : []);
+    const vImg = previewVariation?.image || selectedVariation?.image;
+    if (!vImg) return base;
+    if (base.includes(vImg)) return [vImg, ...base.filter((img: string) => img !== vImg)];
+    return [vImg, ...base];
+  }, [imagesBase, product?.image, previewVariation?.image, selectedVariation?.image]);
+
+  const openLightbox = (index = 0) => { setLightboxIndex(index); setLightboxOpen(true); };
+  const closeLightbox = () => setLightboxOpen(false);
+  const stepLightbox = (dir: 1 | -1) => setLightboxIndex((i) => {
+    const len = images.length || 1;
+    return (i + dir + len) % len;
+  });
+
+  useEffect(() => {
+    if (!lightboxOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setLightboxOpen(false);
+      if (e.key === 'ArrowRight') setLightboxIndex((i) => (i + 1 + images.length) % images.length);
+      if (e.key === 'ArrowLeft') setLightboxIndex((i) => (i - 1 + images.length) % images.length);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [lightboxOpen, images.length]);
+
+  const handleZoomMove = (e: React.MouseEvent<HTMLDivElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    const x = ((e.clientX - rect.left) / rect.width) * 100;
+    const y = ((e.clientY - rect.top) / rect.height) * 100;
+    setZoomStyle({ origin: `${x}% ${y}%`, scale: 1.8 });
+  };
+  const handleZoomLeave = () => setZoomStyle({ origin: 'center center', scale: 1 });
 
   // Gallery Swiper Initialization — mirrors script.js exactly
   useEffect(() => {
@@ -330,17 +504,68 @@ export default function ProductDetails() {
   }
 
   const inWishlist = isInWishlist(product.id);
-  const discount = product.originalPrice
-    ? Math.round(((product.originalPrice - product.price) / product.originalPrice) * 100)
+  const discount = effectiveOriginalPrice
+    ? Math.round(((effectiveOriginalPrice - effectivePrice) / effectiveOriginalPrice) * 100)
     : 0;
 
+  const buildVariationLabel = () => {
+    if (!isVariable) return undefined;
+    const entries = variationAttributes.map((attr: any) => {
+      const val = selectedAttributes[attr.name];
+      return val ? `${attr.label}: ${val}` : null;
+    }).filter(Boolean) as string[];
+    return entries.length ? entries.join(', ') : undefined;
+  };
+
+  const getVariationPayload = () => {
+    if (!isVariable) return undefined;
+    if (!allVariationAttributesSelected) {
+      setVariationError('Please select all product options before continuing.');
+      return null;
+    }
+    if (!selectedVariation) {
+      setVariationError('The selected option combination is unavailable. Please choose a different combination.');
+      return null;
+    }
+    if (!selectedVariation.inStock || selectedVariation.isPurchasable === false) {
+      setVariationError('This selected option is currently out of stock.');
+      return null;
+    }
+    setVariationError('');
+    return {
+      variationId: selectedVariation.id,
+      selectedAttributes,
+      variationLabel: buildVariationLabel(),
+      variationPrice: selectedVariation.price,
+      variationImage: selectedVariation.image || product.image,
+      variationSku: selectedVariation.sku,
+      maxQuantity: typeof selectedVariation.stockQuantity === 'number' ? selectedVariation.stockQuantity : null,
+      color: selectedAttributes['Color'] || selectedAttributes['color'] || selectedColor,
+    };
+  };
+
   const handleAddToCart = () => {
+    if (isVariable) {
+      const v = getVariationPayload();
+      if (v === null || v === undefined) return;
+      addToCart({ ...product, price: v.variationPrice ?? product.price, image: v.variationImage || product.image, sku: v.variationSku || product.sku }, quantity, v.color, undefined, v);
+      setAddedToCart(true);
+      setTimeout(() => setAddedToCart(false), 2500);
+      return;
+    }
     addToCart(product, quantity, selectedColor);
     setAddedToCart(true);
     setTimeout(() => setAddedToCart(false), 2500);
   };
 
   const handleBuyNow = () => {
+    if (isVariable) {
+      const v = getVariationPayload();
+      if (v === null || v === undefined) return;
+      addToCart({ ...product, price: v.variationPrice ?? product.price, image: v.variationImage || product.image, sku: v.variationSku || product.sku }, quantity, v.color, undefined, v);
+      navigate('/checkout');
+      return;
+    }
     addToCart(product, quantity, selectedColor);
     navigate('/checkout');
   };
@@ -371,7 +596,24 @@ export default function ProductDetails() {
                 <div className="swiper-wrapper">
                     {images.map((src: string, i: number) => (
                       <div key={i} className="swiper-slide">
-                        <img src={src} alt={`${product.name} view ${i + 1}`} />
+                        <div
+                          className="product-image-zoom-wrap"
+                          onMouseMove={handleZoomMove}
+                          onMouseLeave={handleZoomLeave}
+                          onClick={() => openLightbox(i)}
+                          role="button"
+                          tabIndex={0}
+                          aria-label={`Open image ${i + 1} in fullscreen viewer`}
+                          onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openLightbox(i); } }}
+                        >
+                          <img
+                            src={src}
+                            alt={`${product.name} view ${i + 1}`}
+                            style={{ transform: `scale(${zoomStyle.scale})`, transformOrigin: zoomStyle.origin }}
+                            loading={i === 0 ? 'eager' : 'lazy'}
+                          />
+                          <span className="product-zoom-hint" aria-hidden="true"><i className="bi bi-zoom-in"></i></span>
+                        </div>
                       </div>
                     ))}
                   </div>
@@ -384,7 +626,7 @@ export default function ProductDetails() {
                   <div className="swiper-wrapper">
                     {images.map((src: string, i: number) => (
                     <div key={i} className="swiper-slide">
-                      <img src={src} alt={`${product.name} thumbnail ${i + 1}`} />
+                      <img src={src} alt={`${product.name} thumbnail ${i + 1}`} loading="lazy" />
                     </div>
                   ))}
                 </div>
@@ -395,7 +637,19 @@ export default function ProductDetails() {
             <div className="swiper product-gallery-swiper product-gallery-static">
               <div className="swiper-wrapper">
                 <div className="swiper-slide">
-                  <img src={images[0]} alt={product.name} />
+                  <div
+                    className="product-image-zoom-wrap"
+                    onMouseMove={handleZoomMove}
+                    onMouseLeave={handleZoomLeave}
+                    onClick={() => openLightbox(0)}
+                    role="button"
+                    tabIndex={0}
+                    aria-label="Open image in fullscreen viewer"
+                    onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openLightbox(0); } }}
+                  >
+                    <img src={images[0]} alt={product.name} style={{ transform: `scale(${zoomStyle.scale})`, transformOrigin: zoomStyle.origin }} loading="eager" />
+                    <span className="product-zoom-hint" aria-hidden="true"><i className="bi bi-zoom-in"></i></span>
+                  </div>
                 </div>
               </div>
             </div>
@@ -438,46 +692,124 @@ export default function ProductDetails() {
 
           {/* Price row */}
           <div className="product-price-row">
-            <strong>{formatProductPrice(product.price, product)}</strong>
-            {product.originalPrice && (
-              <span>{formatProductPrice(product.originalPrice, product)}</span>
-            )}
+            <strong>{formatProductPrice(isVariable && !selectedVariation ? (product.price || 0) : effectivePrice, product)}</strong>
+            {effectiveOriginalPrice ? (
+              <span>{formatProductPrice(effectiveOriginalPrice, product)}</span>
+            ) : null}
             {discount > 0 && <small>Save {discount}%</small>}
           </div>
+
+          {isVariable && !selectedVariation && variationAttributes.length > 0 && (
+            <p style={{ color: '#c0c7d2', fontSize: '1.25rem', marginTop: '-0.4rem' }}>Select options to see the final price and availability.</p>
+          )}
 
           {/* Options */}
           <div className="product-options">
 
-            {/* Color */}
-            {product.colors && product.colors.length > 0 && (
-              <div className="product-option-group">
-                <div className="product-option-head">
-                  <span>Color</span>
-                  <strong data-selected-color="">{selectedColor}</strong>
+            {isVariable && variationAttributes.length > 0 ? (
+              variationAttributes.map((attr: any) => {
+                const selectedValue = selectedAttributes[attr.name] || '';
+                const isColorLike = /color|colour/i.test(attr.label || attr.name);
+                return (
+                  <div className="product-option-group" key={attr.name || attr.label}>
+                    <div className="product-option-head">
+                      <span>{attr.label}</span>
+                      <strong>{selectedValue || 'Select'}</strong>
+                    </div>
+                    {isColorLike ? (
+                      <div className="color-swatches" aria-label={`Choose ${attr.label}`}>
+                        {attr.options.map((opt: any) => {
+                          const value = opt.value || opt.label;
+                          const label = opt.label || opt.value;
+                          const available = isOptionAvailable(attr.name, value);
+                          const active = normalizeAttrValue(selectedValue) === normalizeAttrValue(value);
+                          return (
+                            <button
+                              key={value}
+                              type="button"
+                              className={`color-swatch${active ? ' active' : ''}`}
+                              style={{ '--swatch': getSwatchColor(label), opacity: available ? 1 : 0.35 } as React.CSSProperties}
+                              data-color={label}
+                              aria-label={available ? label : `${label} unavailable`}
+                              aria-pressed={active}
+                              title={available ? label : `${label} (Unavailable)`}
+                              onClick={() => {
+                                setSelectedAttributes((prev) => ({ ...prev, [attr.name]: value }));
+                                setSelectedColor(label);
+                                setVariationError('');
+                              }}
+                            />
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      <div className="color-swatches" aria-label={`Choose ${attr.label}`} style={{ flexWrap: 'wrap' }}>
+                        {attr.options.map((opt: any) => {
+                          const value = opt.value || opt.label;
+                          const label = opt.label || opt.value;
+                          const available = isOptionAvailable(attr.name, value);
+                          const active = normalizeAttrValue(selectedValue) === normalizeAttrValue(value);
+                          return (
+                            <button
+                              key={value}
+                              type="button"
+                              className={`btn ${active ? 'btn-primary' : 'btn-soft'}`}
+                              style={{ minWidth: '4.4rem', padding: '0.7rem 1.2rem', opacity: available ? 1 : 0.45, borderStyle: available ? 'solid' : 'dashed' }}
+                              aria-pressed={active}
+                              aria-label={available ? label : `${label} unavailable`}
+                              title={available ? label : `${label} (Unavailable)`}
+                              onClick={() => {
+                                setSelectedAttributes((prev) => ({ ...prev, [attr.name]: value }));
+                                setVariationError('');
+                              }}
+                            >
+                              {label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                );
+              })
+            ) : (
+              /* Color (simple product fallback) */
+              product.colors && product.colors.length > 0 && (
+                <div className="product-option-group">
+                  <div className="product-option-head">
+                    <span>Color</span>
+                    <strong data-selected-color="">{selectedColor}</strong>
+                  </div>
+                  <div className="color-swatches" aria-label="Choose color">
+                    {product.colors.map((color: string) => (
+                      <button
+                        key={color}
+                        type="button"
+                        className={`color-swatch${selectedColor === color ? ' active' : ''}`}
+                        style={{ '--swatch': getSwatchColor(color) } as React.CSSProperties}
+                        data-color={color}
+                        aria-label={color}
+                        aria-pressed={selectedColor === color}
+                        onClick={() => setSelectedColor(color)}
+                      />
+                    ))}
+                  </div>
                 </div>
-                <div className="color-swatches" aria-label="Choose color">
-                  {product.colors.map((color: string) => (
-                    <button
-                      key={color}
-                      type="button"
-                      className={`color-swatch${selectedColor === color ? ' active' : ''}`}
-                      style={{ '--swatch': getSwatchColor(color) } as React.CSSProperties}
-                      data-color={color}
-                      aria-label={color}
-                      aria-pressed={selectedColor === color}
-                      onClick={() => setSelectedColor(color)}
-                    />
-                  ))}
-                </div>
-              </div>
+              )
             )}
+
+            {variationError && <p style={{ color: '#ff9b9b', fontSize: '1.3rem', margin: 0 }}>{variationError}</p>}
 
             {/* Quantity */}
             <div className="product-option-group">
               <div className="product-option-head">
                 <span>Quantity</span>
-                <strong className={product.inStock ? 'stock-text in-stock' : 'stock-text out-of-stock'}>
-                  {product.inStock ? 'In stock' : product.isPreOrder ? 'Pre-order' : 'Out of stock'}
+                <strong className={effectiveInStock ? 'stock-text in-stock' : 'stock-text out-of-stock'}>
+                  {isVariable && !allVariationAttributesSelected
+                    ? 'Select options'
+                    : effectiveInStock
+                      ? (typeof effectiveStockQty === 'number' ? `In stock (${effectiveStockQty})` : 'In stock')
+                      : (product.isPreOrder ? 'Pre-order' : 'Out of stock')}
                 </strong>
               </div>
               <div className="qty-stepper product-qty-stepper" data-qty-stepper="">
@@ -494,11 +826,12 @@ export default function ProductDetails() {
                   type="button"
                   data-qty-action="increase"
                   aria-label="Increase quantity"
-                  onClick={() => setQuantity((q) => Math.min(99, q + 1))}
+                  onClick={() => setQuantity((q) => Math.min(maxQty, q + 1))}
                 >
                   +
                 </button>
               </div>
+              {effectiveSku ? <p style={{ color: '#98a2b3', fontSize: '1.2rem', marginTop: '0.8rem' }}>SKU: {effectiveSku}</p> : null}
             </div>
 
           </div>
@@ -506,18 +839,18 @@ export default function ProductDetails() {
           {/* Action buttons */}
           <div className="product-action-row">
             <button
-              className={`add-to-cart-btn${product.isPreOrder ? ' pre-order' : ''}${(!product.inStock && !product.isPreOrder) ? ' disabled' : ''}`}
+              className={`add-to-cart-btn${product.isPreOrder ? ' pre-order' : ''}${(!effectiveInStock && !product.isPreOrder) || (isVariable && !allVariationAttributesSelected) ? ' disabled' : ''}`}
               onClick={handleAddToCart}
-              disabled={!product.inStock && !product.isPreOrder}
+              disabled={(!effectiveInStock && !product.isPreOrder) || (isVariable && variationAttributes.length > 0 && !allVariationAttributesSelected)}
               type="button"
             >
-              {addedToCart ? 'Added!' : product.isPreOrder ? 'Pre-Order' : 'Add to Cart'}
+              {addedToCart ? 'Added!' : product.isPreOrder ? 'Pre-Order' : (isVariable && !allVariationAttributesSelected ? 'Select Options' : 'Add to Cart')}
             </button>
 
             <button
               className="add-to-cart-btn"
               onClick={handleBuyNow}
-              disabled={!product.inStock && !product.isPreOrder}
+              disabled={(!effectiveInStock && !product.isPreOrder) || (isVariable && variationAttributes.length > 0 && !allVariationAttributesSelected)}
               type="button"
             >
               Buy Now
@@ -531,22 +864,6 @@ export default function ProductDetails() {
             >
               <i className={`bi ${inWishlist ? 'bi-heart-fill' : 'bi-heart'}`} />
             </button>
-          </div>
-
-          {/* Service grid */}
-          <div className="product-service-grid">
-            <div>
-              <i className="bi bi-truck" />
-              <span>Free express delivery</span>
-            </div>
-            <div>
-              <i className="bi bi-arrow-repeat" />
-              <span>30-day easy returns</span>
-            </div>
-            <div>
-              <i className="bi bi-shield-check" />
-              <span>2-year warranty</span>
-            </div>
           </div>
 
         </article>
@@ -602,6 +919,30 @@ export default function ProductDetails() {
             </div>
           )}
         </section>
+      )}
+
+      {lightboxOpen && images.length > 0 && (
+        <div className="product-lightbox" role="dialog" aria-modal="true" aria-label="Product image viewer" onClick={closeLightbox}>
+          <div className="product-lightbox-inner" onClick={(e) => e.stopPropagation()}>
+            <button type="button" className="product-lightbox-close" aria-label="Close image viewer" onClick={closeLightbox}>
+              <i className="bi bi-x-lg"></i>
+            </button>
+            {images.length > 1 && (
+              <button type="button" className="product-lightbox-nav prev" aria-label="Previous image" onClick={() => stepLightbox(-1)}>
+                <i className="bi bi-chevron-left"></i>
+              </button>
+            )}
+            <figure className="product-lightbox-figure">
+              <img src={images[Math.min(lightboxIndex, images.length - 1)]} alt={`${product.name} image ${Math.min(lightboxIndex, images.length - 1) + 1}`} />
+            </figure>
+            {images.length > 1 && (
+              <button type="button" className="product-lightbox-nav next" aria-label="Next image" onClick={() => stepLightbox(1)}>
+                <i className="bi bi-chevron-right"></i>
+              </button>
+            )}
+            <div className="product-lightbox-counter">{Math.min(lightboxIndex, images.length - 1) + 1} / {images.length}</div>
+          </div>
+        </div>
       )}
     </main>
   );

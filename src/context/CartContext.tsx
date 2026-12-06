@@ -12,14 +12,26 @@ function getInitialState(): CartState {
   return parseStoredCart(localStorage.getItem(STORAGE_KEY));
 }
 
+export interface AddToCartOptions {
+  color?: string;
+  size?: string;
+  variationId?: number;
+  selectedAttributes?: Record<string, string>;
+  variationLabel?: string;
+  variationPrice?: number;
+  variationImage?: string;
+  variationSku?: string;
+  maxQuantity?: number | null;
+}
+
 // ─── Context ──────────────────────────────────────────────────────────────────
 interface CartContextValue {
   items: CartItem[];
   itemCount: number;
   subtotal: number;
-  addToCart: (product: Product, quantity?: number, color?: string, size?: string) => void;
-  removeFromCart: (id: number) => void;
-  updateQuantity: (id: number, quantity: number) => void;
+  addToCart: (product: Product, quantity?: number, color?: string, size?: string, options?: AddToCartOptions) => void;
+  removeFromCart: (id: number, variationId?: number) => void;
+  updateQuantity: (id: number, quantity: number, variationId?: number) => void;
   clearCart: () => void;
   isInCart: (id: number) => boolean;
 }
@@ -35,20 +47,35 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
   }, [state.items]);
 
   const itemCount = state.items.reduce((sum, i) => sum + i.quantity, 0);
-  const subtotal = state.items.reduce((sum, i) => sum + i.product.price * i.quantity, 0);
+  const subtotal = state.items.reduce((sum, i) => sum + (i.variationPrice ?? i.product.price) * i.quantity, 0);
 
-  const addToCart = useCallback((product: Product, quantity = 1, color?: string, size?: string) => {
-    dispatch({ type: 'ADD_ITEM', payload: { product, quantity, color, size } });
+  const addToCart = useCallback((product: Product, quantity = 1, color?: string, size?: string, options?: AddToCartOptions) => {
+    dispatch({
+      type: 'ADD_ITEM',
+      payload: {
+        product,
+        quantity,
+        color: options?.color ?? color,
+        size: options?.size ?? size,
+        variationId: options?.variationId,
+        selectedAttributes: options?.selectedAttributes,
+        variationLabel: options?.variationLabel,
+        variationPrice: options?.variationPrice,
+        variationImage: options?.variationImage,
+        variationSku: options?.variationSku,
+        maxQuantity: options?.maxQuantity,
+      },
+    });
     toast.success(`${product.name} added to cart`);
   }, []);
 
-  const removeFromCart = useCallback((id: number) => {
-    dispatch({ type: 'REMOVE_ITEM', payload: id });
+  const removeFromCart = useCallback((id: number, variationId?: number) => {
+    dispatch({ type: 'REMOVE_ITEM', payload: { id, variationId } });
     toast.info('Product removed from cart');
   }, []);
 
-  const updateQuantity = useCallback((id: number, quantity: number) => {
-    dispatch({ type: 'UPDATE_QTY', payload: { id, quantity } });
+  const updateQuantity = useCallback((id: number, quantity: number, variationId?: number) => {
+    dispatch({ type: 'UPDATE_QTY', payload: { id, quantity, variationId } });
   }, []);
 
   const clearCart = useCallback(() => {
