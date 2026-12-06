@@ -810,7 +810,20 @@ export const wpService = {
       order_id: id,
       access_token: accessToken,
     });
-    return data;
+    return this.mapWpOrder(data);
+  },
+
+  async lookupGuestOrder(orderId: string, billingEmail: string): Promise<any> {
+    if (isMockMode()) return null;
+    if (!isWpConfigured()) return null;
+    const id = Number(String(orderId).replace(/[^0-9]/g, ''));
+    const email = String(billingEmail || '').trim();
+    if (!Number.isFinite(id) || id <= 0 || !email) return null;
+    const { data } = await headlessApi.post('/orders/lookup', {
+      order_id: id,
+      billing_email: email,
+    });
+    return this.mapWpOrder(data);
   },
 
   // ─── Customer Data ──────────────────────────────────────────────────

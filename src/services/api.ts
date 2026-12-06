@@ -106,6 +106,15 @@ export const api = {
     return wpService.getGuestOrder(orderId, accessToken);
   },
 
+  lookupGuestOrder: async (orderId: string, billingEmail: string): Promise<Order | undefined> => {
+    if (isMockMode()) {
+      const id = String(orderId).replace('#', '').trim();
+      return delay(mockOrders.find((o) => String(o.id).replace('#', '').trim() === id));
+    }
+    if (!isWpConfigured()) return undefined;
+    return wpService.lookupGuestOrder(orderId, billingEmail);
+  },
+
   createOrder: async (orderData: any) => {
     if (isMockMode()) {
       const normalizeItem = (item: any): MockOrderItem => ({

@@ -19,6 +19,7 @@ const FOOTER_SUPPORT: FooterLink[] = [
 const FOOTER_COMPANY: FooterLink[] = [
   { label: 'Privacy Policy', to: '/privacy-policy' },
   { label: 'Return Policy', to: '/return-policy' },
+  { label: 'Refund Policy', to: '/refund-policy' },
 ];
 
 const FOOTER_PAYMENT_ICONS = ['bi-credit-card', 'bi-wallet2', 'bi-patch-check', 'bi-shield-check'];

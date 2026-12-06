@@ -127,6 +127,11 @@ final class Zyra_Luxe_Headless_API {
             'callback' => [__CLASS__, 'guest_order'],
             'permission_callback' => '__return_true',
         ]);
+        register_rest_route(self::NAMESPACE, '/orders/lookup', [
+            'methods' => WP_REST_Server::CREATABLE,
+            'callback' => [__CLASS__, 'lookup_order'],
+            'permission_callback' => '__return_true',
+        ]);
         register_rest_route(self::NAMESPACE, '/bookings', [
             'methods' => WP_REST_Server::CREATABLE,
             'callback' => [__CLASS__, 'create_booking'],
@@ -1257,6 +1262,32 @@ final class Zyra_Luxe_Headless_API {
         return self::order_response($order);
     }
 
+
+    public static function lookup_order(WP_REST_Request $request) {
+        $woocommerce_error = self::require_woocommerce();
+        if ($woocommerce_error) return $woocommerce_error;
+
+        $body = self::body($request);
+        $order_id = absint($body['order_id'] ?? $body['id'] ?? 0);
+        $billing_email = sanitize_email((string) ($body['billing_email'] ?? $body['email'] ?? ''));
+
+        if ($order_id <= 0 || $billing_email === '') {
+            return self::error('Order number and billing email are required.', 400);
+        }
+
+        $order = wc_get_order($order_id);
+        if (!$order || $order->get_meta('_zyra_headless_source') !== 'react') {
+            return self::error('Order not found.', 404);
+        }
+
+        $order_email = strtolower(trim(sanitize_email((string) $order->get_billing_email())));
+        $request_email = strtolower(trim($billing_email));
+        if ($order_email === '' || $request_email === '' || !hash_equals($order_email, $request_email)) {
+            return self::error('Order not found.', 404);
+        }
+
+        return self::order_response($order);
+    }
     private static function orders_for_user(WP_User $user): array {
         $orders = wc_get_orders(['customer_id' => $user->ID, 'limit' => 50, 'orderby' => 'date', 'order' => 'DESC']);
         $email_orders = wc_get_orders(['billing_email' => $user->user_email, 'limit' => 50, 'orderby' => 'date', 'order' => 'DESC']);
