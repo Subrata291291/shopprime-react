@@ -86,6 +86,12 @@ final class Zyra_Luxe_Headless_API {
             'permission_callback' => '__return_true',
         ]);
 
+        register_rest_route(self::NAMESPACE, '/auth/reset-password', [
+            'methods' => WP_REST_Server::CREATABLE,
+            'callback' => [__CLASS__, 'reset_password_with_key'],
+            'permission_callback' => '__return_true',
+        ]);
+
         register_rest_route(self::NAMESPACE, '/orders', [
             'methods' => WP_REST_Server::CREATABLE,
             'callback' => [__CLASS__, 'create_order'],
@@ -455,12 +461,102 @@ final class Zyra_Luxe_Headless_API {
         return $user ? self::user_response($user) : self::error('Authentication required.', 401, 'zyra_auth_required');
     }
 
+    private static function storefront_reset_base_url(): string {
+        $default = 'https://store.zyraluxe.in/reset-password';
+        $configured = defined('ZYRA_STOREFRONT_RESET_URL') ? (string) ZYRA_STOREFRONT_RESET_URL : $default;
+        $configured = trim($configured);
+        $parts = wp_parse_url($configured);
+        $scheme = strtolower((string) ($parts['scheme'] ?? ''));
+        $host = strtolower((string) ($parts['host'] ?? ''));
+        $path = (string) ($parts['path'] ?? '');
+        $allowed_hosts = ['store.zyraluxe.in', 'zyraluxe.in', 'www.zyraluxe.in'];
+        if ($scheme !== 'https' || !in_array($host, $allowed_hosts, true)) {
+            return $default;
+        }
+        // Only allow the storefront reset path (or root) to prevent open redirects.
+        $allowed = ($host === 'store.zyraluxe.in' && ($path === '/reset-password' || $path === '/reset-password/'));
+        if (!$allowed) {
+            return $default;
+        }
+        return 'https://store.zyraluxe.in/reset-password';
+    }
+
+    private static function password_reset_request_is_throttled(string $login): bool {
+        $ip = isset($_SERVER['REMOTE_ADDR']) ? sanitize_text_field((string) $_SERVER['REMOTE_ADDR']) : 'unknown';
+        $key = 'zyra_pwdreset_' . md5(strtolower($ip . '|' . $login));
+        $count = (int) get_transient($key);
+        if ($count >= 5) {
+            return true;
+        }
+        set_transient($key, $count + 1, 15 * MINUTE_IN_SECONDS);
+        return false;
+    }
+
+    public static function filter_retrieve_password_message($message, $key, $user_login, $user_data) {
+        $base = self::storefront_reset_base_url();
+        $reset_url = add_query_arg(
+            [
+                'key' => (string) $key,
+                'login' => (string) $user_login,
+            ],
+            $base
+        );
+
+        $site_name = wp_specialchars_decode(get_option('blogname'), ENT_QUOTES);
+        $text  = sprintf(__('Someone has requested a password reset for the following account on %s:'), $site_name) . "\r\n\r\n";
+        $text .= sprintf(__('Site Name: %s'), $site_name) . "\r\n";
+        $text .= sprintf(__('Username: %s'), $user_login) . "\r\n\r\n";
+        $text .= __('If this was a mistake, ignore this email and nothing will happen.') . "\r\n\r\n";
+        $text .= __('To reset your password, visit the following address:') . "\r\n\r\n";
+        $text .= $reset_url . "\r\n";
+        return $text;
+    }
+
     public static function forgot_password(WP_REST_Request $request) {
         $body = self::body($request);
         $login = sanitize_text_field((string) ($body['email'] ?? $body['username'] ?? ''));
+        if ($login === '') {
+            return ['success' => true, 'message' => 'If the account exists, a password reset email has been sent.'];
+        }
+        if (self::password_reset_request_is_throttled($login)) {
+            return ['success' => true, 'message' => 'If the account exists, a password reset email has been sent.'];
+        }
         $user = is_email($login) ? get_user_by('email', $login) : get_user_by('login', $login);
-        if ($user) retrieve_password($user->user_login);
+        if ($user && function_exists('retrieve_password')) {
+            add_filter('retrieve_password_message', [__CLASS__, 'filter_retrieve_password_message'], 10, 4);
+            try {
+                retrieve_password($user->user_login);
+            } finally {
+                remove_filter('retrieve_password_message', [__CLASS__, 'filter_retrieve_password_message'], 10);
+            }
+        }
         return ['success' => true, 'message' => 'If the account exists, a password reset email has been sent.'];
+    }
+
+    public static function reset_password_with_key(WP_REST_Request $request) {
+        $body = self::body($request);
+        $key = isset($body['key']) ? sanitize_text_field((string) $body['key']) : '';
+        $login = isset($body['login']) ? sanitize_text_field(wp_unslash((string) $body['login'])) : '';
+        $password = isset($body['password']) ? (string) $body['password'] : '';
+        $confirm = isset($body['confirm_password']) ? (string) $body['confirm_password'] : (string) ($body['password_confirmation'] ?? '');
+
+        if ($key === '' || $login === '' || $password === '' || $confirm === '') {
+            return self::error('Invalid or expired reset link. Please request a new password reset.', 400, 'zyra_reset_invalid');
+        }
+        if ($password !== $confirm) {
+            return self::error('Passwords do not match.', 400, 'zyra_reset_password_mismatch');
+        }
+        if (strlen($password) < 8) {
+            return self::error('Password must be at least 8 characters.', 400, 'zyra_reset_password_weak');
+        }
+
+        $user = check_password_reset_key($key, $login);
+        if (is_wp_error($user)) {
+            return self::error('Invalid or expired reset link. Please request a new password reset.', 400, 'zyra_reset_invalid');
+        }
+
+        reset_password($user, $password);
+        return ['success' => true, 'message' => 'Password has been reset successfully. You can now sign in.'];
     }
 
     private static function address(array $source): array {

@@ -11,6 +11,8 @@ import MyAccount from "../pages/Account/Account";
 import ThankYou from "../pages/ThankYou/ThankYou";
 import TrackOrder from "../pages/TrackOrder/TrackOrder";
 import Auth from "../pages/Auth/Auth";
+import ForgotPassword from "../pages/Auth/ForgotPassword";
+import ResetPassword from "../pages/Auth/ResetPassword";
 import Wishlist from "../pages/Wishlist/Wishlist";
 import NotFound from "../pages/NotFound/NotFound";
 
@@ -44,6 +46,8 @@ const AppRoutes = () => {
           />
 
           <Route path="/auth" element={<Auth />} />
+        <Route path="/forgot-password" element={<ForgotPassword />} />
+        <Route path="/reset-password" element={<ResetPassword />} />
 
           <Route path="/wishlist" element={<Wishlist />} />
 

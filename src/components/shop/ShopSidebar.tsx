@@ -47,6 +47,14 @@ const ShopSidebar = memo(function ShopSidebar({ filters, categories, brands, pri
     onFilterChange({ brands: next });
   }, [filters.brands, onFilterChange]);
 
+  const hasActiveFilters =
+    filters.category !== 'All' ||
+    filters.brands.length > 0 ||
+    filters.minRating > 0 ||
+    minVal > minBound ||
+    maxVal < maxBound ||
+    filters.sortBy !== 'relevance';
+
   const setMinPrice = (value: number) => {
     const safe = Number.isFinite(value) ? value : minBound;
     onFilterChange({ minPrice: clamp(Math.round(safe), minBound, maxVal) });
@@ -216,9 +224,11 @@ const ShopSidebar = memo(function ShopSidebar({ filters, categories, brands, pri
         Apply Filters
       </button>
 
-      <button className="reset-filters-btn" type="button" onClick={onReset}>
-        Reset All
-      </button>
+      {hasActiveFilters && (
+        <button className="reset-filters-btn" type="button" onClick={onReset}>
+          Reset All
+        </button>
+      )}
     </aside>
   );
 });

@@ -3,6 +3,7 @@ import type { FormEvent } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useCart } from '../../context/CartContext';
 import { useAuth } from '../../context/AuthContext';
+import AuthModal from '../auth/AuthModal';
 
 const navLinks = [
   { label: 'Home', to: '/' },
@@ -15,6 +16,7 @@ const Header = memo(function Header() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const [searchValue, setSearchValue] = useState('');
+  const [authModalOpen, setAuthModalOpen] = useState(false);
 
   useEffect(() => {
     setSearchValue(searchParams.get('search') ?? '');
@@ -27,6 +29,7 @@ const Header = memo(function Header() {
   };
 
   return (
+    <>
     <header className="position-sticky top-0">
       <nav className="navbar navbar-expand-lg navbar-dark top-nav px-3 px-lg-4 py-3">
         <div className="container">
@@ -36,9 +39,22 @@ const Header = memo(function Header() {
           </Link>
 
           <div className="d-flex align-items-center gap-2 order-lg-3">
-            <Link className="btn icon-btn" to={isLoggedIn ? '/my-account' : '/auth'}>
-              <i className="bi bi-person"></i>
-            </Link>
+            {isLoggedIn ? (
+              <Link className="btn icon-btn" to="/my-account" aria-label="My account">
+                <i className="bi bi-person"></i>
+              </Link>
+            ) : (
+              <button
+                type="button"
+                className="btn icon-btn"
+                aria-label="Sign in"
+                aria-haspopup="dialog"
+                aria-expanded={authModalOpen}
+                onClick={() => setAuthModalOpen(true)}
+              >
+                <i className="bi bi-person"></i>
+              </button>
+            )}
 
             <Link className="btn icon-btn" to="/wishlist">
               <i className="bi bi-heart"></i>
@@ -130,6 +146,8 @@ const Header = memo(function Header() {
         </div>
       </div>
     </header>
+    <AuthModal open={authModalOpen && !isLoggedIn} onClose={() => setAuthModalOpen(false)} />
+    </>
   );
 });
 

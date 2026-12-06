@@ -9,42 +9,43 @@ const FOOTER_SOCIALS = [
   { icon: 'bi-share', label: 'Share' },
 ];
 
-const FOOTER_SUPPORT = [
+type FooterLink = { label: string; to: string; external?: boolean };
+
+const FOOTER_SUPPORT: FooterLink[] = [
   { label: 'Order Tracking', to: '/track-order' },
-  { label: 'Shipping Policy', to: '/' },
-  { label: 'Returns & Exchanges', to: '/' },
-  { label: 'Help Center', to: '/' },
-  { label: 'Contact Us', to: '/' },
+  { label: 'Privacy Policy', to: 'https://zyraluxe.in/privacy-policy/', external: true },
 ];
 
-const FOOTER_COMPANY = [
-  { label: 'About Our Brand', to: '/' },
-  { label: 'Sustainability', to: '/' },
-  { label: 'Careers', to: '/' },
-  { label: 'Press Media', to: '/' },
-  { label: 'Investors', to: '/' },
+const FOOTER_COMPANY: FooterLink[] = [
+  { label: 'Return Policy', to: 'https://zyraluxe.in/return-policy/', external: true },
 ];
 
-const FOOTER_META_LINKS = ['Privacy', 'Terms', 'Cookies', 'Sitemap'];
 const FOOTER_PAYMENT_ICONS = ['bi-credit-card', 'bi-wallet2', 'bi-patch-check', 'bi-shield-check'];
 
 const Footer = memo(function Footer() {
-  const [shoppingLinks, setShoppingLinks] = useState<{ label: string; to: string }[]>([
+  const [shoppingLinks, setShoppingLinks] = useState<FooterLink[]>([
     { label: 'All Products', to: '/shop' },
-    { label: 'Flash Deals', to: '/shop' },
-    { label: 'New Releases', to: '/shop' },
   ]);
 
   useEffect(() => {
     api.getProducts().then((products: any) => {
-      const cats = [...new Set(products.map((p: any) => p.category).filter(Boolean))] as string[];
-      const links = [{ label: 'All Products', to: '/shop' }];
+      const list = Array.isArray(products) ? products : [];
+      const cats = [...new Set(list.map((p: any) => p.category).filter(Boolean))] as string[];
+      const links: FooterLink[] = [{ label: 'All Products', to: '/shop' }];
       cats.slice(0, 4).forEach((cat: string) => {
         links.push({ label: cat, to: `/shop?category=${encodeURIComponent(cat)}` });
       });
       setShoppingLinks(links);
     }).catch(() => {});
   }, []);
+
+  const renderLink = (link: FooterLink) => (
+    link.external ? (
+      <a href={link.to} target="_blank" rel="noopener noreferrer">{link.label}</a>
+    ) : (
+      <Link to={link.to}>{link.label}</Link>
+    )
+  );
 
   return (
     <footer className="footer">
@@ -58,9 +59,9 @@ const Footer = memo(function Footer() {
               </p>
               <div className="d-flex gap-4 social-links">
                 {FOOTER_SOCIALS.map((item) => (
-                  <a href="#" aria-label={item.label} key={item.label}>
+                  <span aria-label={item.label} key={item.label}>
                     <i className={`bi ${item.icon}`}></i>
-                  </a>
+                  </span>
                 ))}
               </div>
             </div>
@@ -72,9 +73,7 @@ const Footer = memo(function Footer() {
                 <h4>Shopping</h4>
                 <ul className="list-unstyled">
                   {shoppingLinks.map((link) => (
-                    <li key={link.label}>
-                      <Link to={link.to}>{link.label}</Link>
-                    </li>
+                    <li key={link.label}>{renderLink(link)}</li>
                   ))}
                 </ul>
               </div>
@@ -82,9 +81,7 @@ const Footer = memo(function Footer() {
                 <h4>Support</h4>
                 <ul className="list-unstyled">
                   {FOOTER_SUPPORT.map((link) => (
-                    <li key={link.label}>
-                      <Link to={link.to}>{link.label}</Link>
-                    </li>
+                    <li key={link.label}>{renderLink(link)}</li>
                   ))}
                 </ul>
               </div>
@@ -92,9 +89,7 @@ const Footer = memo(function Footer() {
                 <h4>Company</h4>
                 <ul className="list-unstyled">
                   {FOOTER_COMPANY.map((link) => (
-                    <li key={link.label}>
-                      <Link to={link.to}>{link.label}</Link>
-                    </li>
+                    <li key={link.label}>{renderLink(link)}</li>
                   ))}
                 </ul>
               </div>
@@ -108,16 +103,13 @@ const Footer = memo(function Footer() {
           <div className="footer-meta">
             <div className="footer-meta-left">
               <span>&copy; 2024 ShopPrime. All rights reserved.</span>
-              {FOOTER_META_LINKS.map((label) => (
-                <Link to="/" key={label}>{label}</Link>
-              ))}
             </div>
 
             <div className="footer-meta-right">
               {FOOTER_PAYMENT_ICONS.map((icon) => (
-                <a href="#" aria-label={icon.replace('bi-', '').replace('-', ' ')} key={icon}>
+                <span aria-label={icon.replace('bi-', '').replace('-', ' ')} key={icon}>
                   <i className={`bi ${icon}`}></i>
-                </a>
+                </span>
               ))}
             </div>
           </div>

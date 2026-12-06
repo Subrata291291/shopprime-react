@@ -1,4 +1,4 @@
-import { useEffect, useState, useRef } from 'react';
+﻿import { useEffect, useState, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import Swiper from 'swiper';
 import { Autoplay } from 'swiper/modules';
@@ -11,23 +11,34 @@ import { formatProductPrice } from '../../utils/currency';
 const HERO_SLIDES = [
   {
     className: 'hero-card-a',
-    eyebrow: 'Weekend special',
-    title: 'Next-Gen Electronics Up to 40% Off',
-    copy: 'Explore top headphones, wearables, smart displays and premium accessories at limited-time prices.',
-    secondaryCta: 'Learn More',
-    image: 'https://images.unsplash.com/photo-1546435770-a3e426bf472b?auto=format&fit=crop&w=1400&q=80',
+    eyebrow: 'New collection',
+    title: 'Premium Mobile Back Covers for Every Style',
+    copy: 'Protect your phone with stylish, durable back covers designed for everyday use and a perfect fit.',
+    secondaryCta: 'Explore Styles',
+    image: 'https://images.unsplash.com/photo-1585060544812-6b45742d762f?auto=format&fit=crop&w=1600&q=80',
   },
   {
     className: 'hero-card-b',
-    eyebrow: 'Fresh arrivals',
-    title: 'Smartphones Built for Work and Play',
-    copy: 'Fast cameras, all-day batteries and flagship performance across our newest mobile lineup.',
-    secondaryCta: 'Compare Models',
-    image: 'https://images.unsplash.com/photo-1511707171634-5f897ff02aa9?auto=format&fit=crop&w=1400&q=80',
+    eyebrow: 'Built for protection',
+    title: 'Style Your Phone. Protect What Matters.',
+    copy: 'Discover sleek back covers and mobile essentials that combine grip, protection, and premium looks.',
+    secondaryCta: 'Shop Now',
+    image: 'https://images.unsplash.com/photo-1601593346740-925612772716?auto=format&fit=crop&w=1600&q=80',
   },
 ];
 
 const DEFAULT_BRANDS = ['SONIQ', 'NOVA', 'ORBIT', 'ZENIX', 'LUMA', 'AXON', 'PULSE'];
+
+type HomeCategory = { id?: number; name: string; slug?: string; image?: string; count?: number };
+
+function CategoryImage({ name, image }: { name: string; image?: string }) {
+  const [broken, setBroken] = useState(false);
+  const src = (image || '').trim();
+  if (src && !broken) {
+    return <img src={src} alt={name} className="category-tile-image" loading="lazy" decoding="async" onError={() => setBroken(true)} />;
+  }
+  return <div className="category-tile-image-placeholder" aria-hidden="true" />;
+}
 
 export default function Home() {
   const { addToCart } = useCart();
@@ -35,26 +46,21 @@ export default function Home() {
   const [newArrivals, setNewArrivals] = useState<any[]>([]);
   const [bestSellers, setBestSellers] = useState<any[]>([]);
   const [popularProducts, setPopularProducts] = useState<any[]>([]);
-  const [categories, setCategories] = useState<string[]>([]);
+  const [categories, setCategories] = useState<HomeCategory[]>([]);
   const [dealsProducts, setDealsProducts] = useState<any[]>([]);
   const [brands, setBrands] = useState<string[]>([]);
   const [moreProducts, setMoreProducts] = useState<any[]>([]);
 
   const visibleBrands = brands.length > 0 ? brands : DEFAULT_BRANDS;
 
-  const CATEGORY_ICONS: Record<string, string> = {
-    Electronics: 'bi-phone', Gaming: 'bi-controller', Audio: 'bi-speaker',
-    Wearables: 'bi-smartwatch', Lifestyle: 'bi-lightning-charge', Accessories: 'bi-laptop',
-    Home: 'bi-house', Shoes: 'bi-bag',
-  };
-
   useEffect(() => {
     const loadHomeProducts = async () => {
       try {
-        const [newest, popular, rating] = await Promise.all([
+        const [newest, popular, rating, fetchedCategories] = await Promise.all([
           api.getProducts({ sortBy: 'newest' }),
           api.getProducts({ sortBy: 'popular' }),
           api.getProducts({ sortBy: 'rating' }),
+          api.getCategories().catch(() => [] as HomeCategory[]),
         ]);
 
         const arrivalProducts = newest.slice(0, 8);
@@ -70,8 +76,15 @@ export default function Home() {
         const allDeals = newest.filter((p: any) => p.originalPrice && p.originalPrice > p.price);
         setDealsProducts(allDeals.slice(0, 3));
         setMoreProducts(newest.filter((p: any) => !p.badgeType).slice(0, 2));
-        const cats = [...new Set(newest.map((p: any) => p.category).filter(Boolean))] as string[];
-        setCategories(cats.slice(0, 6));
+        const apiCats = (Array.isArray(fetchedCategories) ? fetchedCategories : [])
+          .filter((c: any) => c && c.name)
+          .map((c: any) => ({ id: typeof c.id === 'number' ? c.id : undefined, name: String(c.name), slug: c.slug ? String(c.slug) : undefined, image: c.image ? String(c.image) : undefined, count: typeof c.count === 'number' ? c.count : undefined }));
+        if (apiCats.length > 0) {
+          setCategories(apiCats.slice(0, 6));
+        } else {
+          const cats = [...new Set(newest.map((p: any) => p.category).filter(Boolean))] as string[];
+          setCategories(cats.slice(0, 6).map((name) => ({ name })));
+        }
         const brandsSet = [...new Set(newest.map((p: any) => p.brand).filter(Boolean))] as string[];
         setBrands(brandsSet);
       } catch {
@@ -82,19 +95,15 @@ export default function Home() {
     loadHomeProducts();
   }, []);
 
-  const quickCategories = categories.length > 0
-    ? categories.map((cat) => ({
-        label: cat,
-        icon: CATEGORY_ICONS[cat] || 'bi-tag',
-        to: `/shop?category=${encodeURIComponent(cat)}`,
-      }))
+  const quickCategories: HomeCategory[] = categories.length > 0
+    ? categories.slice(0, 6)
     : [
-        { label: 'Electronics', icon: 'bi-phone', to: '/shop?category=Electronics' },
-        { label: 'Gaming', icon: 'bi-controller', to: '/shop?category=Gaming' },
-        { label: 'Audio', icon: 'bi-speaker', to: '/shop?category=Audio' },
-        { label: 'Wearables', icon: 'bi-smartwatch', to: '/shop?category=Wearables' },
-        { label: 'Lifestyle', icon: 'bi-lightning-charge', to: '/shop?category=Lifestyle' },
-        { label: 'Accessories', icon: 'bi-laptop', to: '/shop?category=Accessories' },
+        { name: 'Earrings', slug: 'earrings' },
+        { name: 'Necklace', slug: 'necklace' },
+        { name: 'Pendants', slug: 'pendants' },
+        { name: 'Bangles', slug: 'bangles' },
+        { name: 'Bracelets', slug: 'bracelets' },
+        { name: 'Rings', slug: 'rings' },
       ];
 
   // Refs for Swiper instances
@@ -256,18 +265,23 @@ export default function Home() {
       </section>
 
       {/* Quick Categories */}
-      <section className="quick-categories m-50">
+      <section className="quick-categories m-50" id="quick-categories">
         <div className="row gy-4">
-          {quickCategories.map((category) => (
-            <div className="col-4 col-md-2" key={category.label}>
-              <Link to={category.to} className="text-decoration-none">
-                <div className="quick-pill">
-                  <i className={`bi ${category.icon}`}></i>
-                  <span>{category.label}</span>
-                </div>
-              </Link>
-            </div>
-          ))}
+          {quickCategories.map((category) => {
+            const categoryName = category.name || 'Category';
+            return (
+              <div className="col-4 col-md-2" key={String(category.id ?? category.slug ?? categoryName)}>
+                <Link to={`/shop?category=${encodeURIComponent(categoryName)}`} className="text-decoration-none">
+                  <div className="quick-pill quick-pill-image">
+                    <div className="quick-pill-media">
+                      <CategoryImage name={categoryName} image={category.image} />
+                    </div>
+                    <span>{categoryName}</span>
+                  </div>
+                </Link>
+              </div>
+            );
+          })}
         </div>
       </section>
 

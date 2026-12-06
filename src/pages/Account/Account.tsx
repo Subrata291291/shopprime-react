@@ -485,7 +485,7 @@ export default function Account() {
                     <div className="db-password-field">
                       <label htmlFor="pw-current">Current Password</label>
                       <div className="db-password-input-wrap">
-                        <input id="pw-current" type={showPwCurrent ? 'text' : 'password'} className="db-password-input" value={pwCurrent} onChange={(e) => setPwCurrent(e.target.value)} autoComplete="current-password" placeholder="Enter current password" />
+                        <input id="pw-current" type={showPwCurrent ? 'text' : 'password'} className="db-password-input" value={pwCurrent} onChange={(e) => setPwCurrent(e.target.value)} autoComplete="off" placeholder="Enter current password" />
                         <button type="button" className="db-password-toggle" onClick={() => setShowPwCurrent(v => !v)} aria-label={showPwCurrent ? 'Hide current password' : 'Show current password'} aria-pressed={showPwCurrent}>
                           <i className={`bi ${showPwCurrent ? 'bi-eye-slash' : 'bi-eye'}`}></i>
                         </button>

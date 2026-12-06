@@ -70,6 +70,18 @@ export const api = {
     return wpService.changePassword(currentPassword, newPassword, confirmPassword);
   },
 
+  forgotPassword: async (email: string) => {
+    if (isMockMode()) return { success: true, message: 'If the account exists, a password reset email has been sent.' };
+    if (!isWpConfigured()) throw new Error('Zyraluxe authentication API is not configured.');
+    return wpService.forgotPassword(email);
+  },
+
+  resetPassword: async (key: string, login: string, password: string, confirmPassword: string) => {
+    if (isMockMode()) return { success: true, message: 'Password has been reset successfully. You can now sign in.' };
+    if (!isWpConfigured()) throw new Error('Zyraluxe authentication API is not configured.');
+    return wpService.resetPassword(key, login, password, confirmPassword);
+  },
+
   logout: async (): Promise<void> => {
     if (isMockMode()) return delay(undefined);
     await wpService.logout();

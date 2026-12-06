@@ -585,6 +585,33 @@ export const wpService = {
     return data || null;
   },
 
+  async forgotPassword(email: string): Promise<{ success: boolean; message: string }> {
+    if (!isWpConfigured()) {
+      throw new Error('WordPress API is not configured.');
+    }
+    const { data } = await headlessApi.post('/auth/forgot-password', { email });
+    return {
+      success: !!data?.success,
+      message: data?.message || 'If the account exists, a password reset email has been sent.',
+    };
+  },
+
+  async resetPassword(key: string, login: string, password: string, confirmPassword: string): Promise<{ success: boolean; message: string }> {
+    if (!isWpConfigured()) {
+      throw new Error('WordPress API is not configured.');
+    }
+    const { data } = await headlessApi.post('/auth/reset-password', {
+      key,
+      login,
+      password,
+      confirm_password: confirmPassword,
+    });
+    return {
+      success: !!data?.success,
+      message: data?.message || 'Password has been reset successfully. You can now sign in.',
+    };
+  },
+
   async changePassword(currentPassword: string, newPassword: string, confirmPassword: string): Promise<{ token?: string; user: any } | null> {
     if (isMockMode()) {
       return { token: 'mock-token', user: mockUser };
