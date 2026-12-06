@@ -33,9 +33,8 @@ const Header = memo(function Header() {
     <header className="position-sticky top-0">
       <nav className="navbar navbar-expand-lg navbar-dark top-nav px-3 px-lg-4 py-3">
         <div className="container">
-          <Link className="navbar-brand fw-bold" to="/">
-            <span className="brand-mark" aria-hidden="true"></span>
-            ShopPrime
+          <Link className="navbar-brand fw-bold" to="/" aria-label="Zyra Luxe home">
+            <img src="/site-logo.png" alt="Zyra Luxe" className="site-brand-logo" />
           </Link>
 
           <div className="d-flex align-items-center gap-2 order-lg-3">
@@ -114,7 +113,9 @@ const Header = memo(function Header() {
         aria-labelledby="mobileMenuLabel"
       >
         <div className="offcanvas-header">
-          <h5 className="offcanvas-title" id="mobileMenuLabel">ShopPrime</h5>
+          <h5 className="offcanvas-title" id="mobileMenuLabel">
+            <img src="/site-logo.png" alt="Zyra Luxe" className="site-brand-logo site-brand-logo-mobile" />
+          </h5>
           <button
             type="button"
             className="btn-close btn-close-white"

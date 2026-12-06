@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+﻿import { useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { api } from '../../services/api';
 
@@ -61,14 +61,14 @@ export default function ResetPassword() {
               <span className="auth-brand-mark" aria-hidden="true">
                 <i className="bi bi-bag"></i>
               </span>
-              <span className="auth-brand-name">ShopPrime</span>
+              <span className="auth-brand-name">Zyra Luxe</span>
             </div>
 
             <div className="auth-header">
               <p className="auth-eyebrow">Secure password reset</p>
               <h1 className="auth-title">Set a New Password</h1>
               <p className="auth-subtitle">
-                Choose a new password for your ShopPrime account.
+                Choose a new password for your Zyra Luxe account.
               </p>
             </div>
 
@@ -171,9 +171,10 @@ export default function ResetPassword() {
         </div>
         <p className="auth-trust-note">
           <i className="bi bi-shield-lock" aria-hidden="true"></i>
-          Secure account access powered by ShopPrime
+          Secure account access powered by Zyra Luxe
         </p>
       </div>
     </main>
   );
 }
+

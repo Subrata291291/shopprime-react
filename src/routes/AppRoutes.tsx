@@ -15,6 +15,7 @@ import ForgotPassword from "../pages/Auth/ForgotPassword";
 import ResetPassword from "../pages/Auth/ResetPassword";
 import Wishlist from "../pages/Wishlist/Wishlist";
 import NotFound from "../pages/NotFound/NotFound";
+import { PrivacyPolicyPage, ReturnPolicyPage, ShippingPolicyPage } from "../pages/Policy/PolicyPages";
 
 const AppRoutes = () => {
   return (
@@ -50,6 +51,9 @@ const AppRoutes = () => {
         <Route path="/reset-password" element={<ResetPassword />} />
 
           <Route path="/wishlist" element={<Wishlist />} />
+          <Route path="/privacy-policy" element={<PrivacyPolicyPage />} />
+          <Route path="/return-policy" element={<ReturnPolicyPage />} />
+          <Route path="/shipping-policy" element={<ShippingPolicyPage />} />
 
           <Route path="*" element={<NotFound />} />
 

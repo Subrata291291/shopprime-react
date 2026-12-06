@@ -1,4 +1,4 @@
-import { useState } from 'react';
+﻿import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 
@@ -65,12 +65,12 @@ export default function AuthPanel({ onSuccess, onForgotPassword, inModal = false
   return (
     <div className={inModal ? 'auth-panel auth-panel-modal' : 'auth-panel'}>
       <div className="auth-header">
-        <p className="auth-eyebrow">{isLogin ? 'Secure sign in' : 'New to ShopPrime'}</p>
+        <p className="auth-eyebrow">{isLogin ? 'Secure sign in' : 'New to Zyra Luxe'}</p>
         <h2 className="auth-title">{isLogin ? 'Welcome Back' : 'Create Your Account'}</h2>
         <p className="auth-subtitle">
           {isLogin
-            ? 'Sign in to continue shopping with ShopPrime.'
-            : 'Join ShopPrime and discover your next favourite products.'}
+            ? 'Sign in to continue shopping with Zyra Luxe.'
+            : 'Join Zyra Luxe and discover your next favourite products.'}
         </p>
       </div>
 
@@ -212,3 +212,4 @@ export default function AuthPanel({ onSuccess, onForgotPassword, inModal = false
     </div>
   );
 }
+

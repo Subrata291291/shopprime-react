@@ -1,4 +1,4 @@
-import { useState } from 'react';
+﻿import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../../services/api';
 
@@ -42,7 +42,7 @@ export default function ForgotPassword() {
               <span className="auth-brand-mark" aria-hidden="true">
                 <i className="bi bi-bag"></i>
               </span>
-              <span className="auth-brand-name">ShopPrime</span>
+              <span className="auth-brand-name">Zyra Luxe</span>
             </div>
 
             <div className="auth-header">
@@ -109,9 +109,10 @@ export default function ForgotPassword() {
         </div>
         <p className="auth-trust-note">
           <i className="bi bi-shield-lock" aria-hidden="true"></i>
-          Secure account access powered by ShopPrime
+          Secure account access powered by Zyra Luxe
         </p>
       </div>
     </main>
   );
 }
+

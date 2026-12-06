@@ -7,6 +7,11 @@ import ProductCard from '../../components/product/ProductCard';
 import Section from '../../components/ui/Section';
 import { useCart } from '../../context/CartContext';
 import { formatProductPrice } from '../../utils/currency';
+import heroBanner1 from '../../assets/banner-1.png';
+import heroBanner2 from '../../assets/banner-2.png';
+import heroBanner3 from '../../assets/banner-3.png';
+import heroBanner4 from '../../assets/banner-4.png';
+import heroBanner5 from '../../assets/banner-5.png';
 
 const HERO_SLIDES = [
   {
@@ -15,7 +20,7 @@ const HERO_SLIDES = [
     title: 'Premium Mobile Back Covers for Every Style',
     copy: 'Protect your phone with stylish, durable back covers designed for everyday use and a perfect fit.',
     secondaryCta: 'Explore Styles',
-    image: 'https://images.unsplash.com/photo-1585060544812-6b45742d762f?auto=format&fit=crop&w=1600&q=80',
+    image: heroBanner1,
   },
   {
     className: 'hero-card-b',
@@ -23,7 +28,31 @@ const HERO_SLIDES = [
     title: 'Style Your Phone. Protect What Matters.',
     copy: 'Discover sleek back covers and mobile essentials that combine grip, protection, and premium looks.',
     secondaryCta: 'Shop Now',
-    image: 'https://images.unsplash.com/photo-1601593346740-925612772716?auto=format&fit=crop&w=1600&q=80',
+    image: heroBanner2,
+  },
+  {
+    className: 'hero-card-a',
+    eyebrow: 'Trending designs',
+    title: 'Find the Perfect Case for Your Phone',
+    copy: 'From minimal to bold designs, choose back covers that match your style and keep your device protected.',
+    secondaryCta: 'Browse Collection',
+    image: heroBanner3,
+  },
+  {
+    className: 'hero-card-b',
+    eyebrow: 'Everyday essentials',
+    title: 'Durable Covers Made for Daily Use',
+    copy: 'Shop reliable mobile back covers with a premium finish, comfortable grip, and dependable protection.',
+    secondaryCta: 'Shop Covers',
+    image: heroBanner4,
+  },
+  {
+    className: 'hero-card-a',
+    eyebrow: 'Premium picks',
+    title: 'Give Your Room a Fresh New Look',
+    copy: 'Explore premium back covers crafted for style, comfort, and everyday protection.',
+    secondaryCta: 'Explore Now',
+    image: heroBanner5,
   },
 ];
 
@@ -247,7 +276,9 @@ export default function Home() {
           <div className="swiper-wrapper">
             {HERO_SLIDES.map((slide) => (
               <div className="swiper-slide" key={slide.title}>
-                <article className={`hero-card ${slide.className}`} style={{ backgroundImage: `linear-gradient(90deg, rgba(7,10,16,.92) 0%, rgba(7,10,16,.56) 52%, rgba(7,10,16,.25) 100%), url('${slide.image}')` }}>
+                <article className={`hero-card ${slide.className}`}>
+                  <img src={slide.image} alt="" className="hero-card-bg" aria-hidden="true" />
+                  <div className="hero-card-overlay" aria-hidden="true"></div>
                   <div className="hero-content">
                     <span className="eyebrow">{slide.eyebrow}</span>
                     <h1>{slide.title}</h1>

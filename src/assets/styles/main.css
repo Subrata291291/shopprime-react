@@ -174,10 +174,30 @@ header {
   min-height: 460px;
   padding: 44px;
   border-radius: 26px;
-  background-size: cover;
-  background-position: center;
+  background-color: #0b1220;
   display: flex;
   align-items: center;
+  position: relative;
+  overflow: hidden;
+}
+.hero-card-bg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center;
+  display: block;
+}
+.hero-card-overlay {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, rgba(7,10,16,.78) 0%, rgba(7,10,16,.45) 50%, rgba(7,10,16,.18) 100%);
+}
+.hero-card .hero-content {
+  position: relative;
+  z-index: 2;
+  max-width: 65rem;
 }
 
 .hero-content {
@@ -1644,6 +1664,9 @@ RESPONSIVE
   .hero-card {
     min-height: 400px;
     padding: 28px;
+  }
+  .hero-card-overlay {
+    background: linear-gradient(180deg, rgba(7,10,16,.35) 0%, rgba(7,10,16,.72) 55%, rgba(7,10,16,.88) 100%);
   }
 
   .footer-brand {
@@ -6656,10 +6679,33 @@ body {
   .hero-card {
     min-height: 31rem;
     padding: 2rem;
+    align-items: flex-end;
+  }
+
+  .hero-card-overlay {
+    background: linear-gradient(180deg, rgba(7,10,16,.20) 0%, rgba(7,10,16,.62) 40%, rgba(7,10,16,.92) 100%);
+  }
+
+  .hero-content {
+    max-width: 100%;
+  }
+
+  .hero-content h1 {
+    font-size: 2.8rem;
+    line-height: 1.2;
+    margin-bottom: 1rem;
   }
 
   .hero-content p {
-    font-size: 1.4rem;
+    font-size: 1.35rem;
+    line-height: 1.55;
+    margin-bottom: 1.4rem !important;
+  }
+
+  .hero-content .btn-shop,
+  .hero-content .btn-soft {
+    padding: 0.9rem 1.4rem;
+    font-size: 1.25rem;
   }
 
   .quick-pill {
@@ -9138,7 +9184,7 @@ PRODUCTS LIST VIEW
 /* Quick category real images (original hero kept) */
 .quick-pill.quick-pill-image { height: auto; min-height: 12rem; padding: 1rem; gap: 0.8rem; }
 .quick-pill-media { width: 100%; height: 7.2rem; display:flex; align-items:center; justify-content:center; overflow:hidden; border-radius: 1.2rem; background: rgba(255,255,255,0.03); }
-.quick-pill-media .category-tile-image { width:100%; height:100%; object-fit:contain; display:block; }
+.quick-pill-media .category-tile-image { width:100%; height:100%; object-fit:cover; display:block; }
 .quick-pill-media .category-tile-image-placeholder { width:100%; height:100%; border-radius:1rem; background: rgba(255,255,255,0.03); }
 
 /* Premium button system (consistent across pages) */
@@ -9280,3 +9326,11 @@ PRODUCTS LIST VIEW
 .product-lightbox-nav { width: 4.4rem; height: 4.4rem; border-radius: 999px; border: 1px solid rgba(255,255,255,0.16); background: rgba(20,20,22,0.9); color: #fff; display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; }
 .product-lightbox-counter { position: absolute; bottom: -2.4rem; left: 50%; transform: translateX(-50%); color: #c0c7d2; font-size: 1.25rem; }
 @media (max-width: 768px) { .product-lightbox-nav { position: absolute; top: 50%; transform: translateY(-50%); z-index: 2; } .product-lightbox-nav.prev { left: 0.4rem; } .product-lightbox-nav.next { right: 0.4rem; } .product-lightbox-inner { width: 100%; } .product-lightbox-figure img { max-height: 76vh; } }
+
+/* Site logo (Zyra Luxe) */
+.site-brand-logo { display: block; height: 4.8rem; width: auto; max-width: 18rem; object-fit: contain; }
+.site-brand-logo-mobile { height: 4rem; }
+.footer-brand-logo { display: block; height: 5.2rem; width: auto; max-width: 20rem; object-fit: contain; margin-bottom: 1.2rem; }
+@media (max-width: 768px) { .site-brand-logo { height: 4rem; max-width: 15rem; } .footer-brand-logo { height: 4.4rem; } }
+.hero-content h1, .hero-content p, .hero-content .eyebrow { text-shadow: 0 2px 10px rgba(0,0,0,0.35); }
+@media (max-width: 767px) { .hero-card { align-items: flex-end; } .hero-content { max-width: 100%; } .hero-content h1 { font-size: 3rem; line-height: 1.2; } .hero-content p { font-size: 1.4rem; line-height: 1.6; } }

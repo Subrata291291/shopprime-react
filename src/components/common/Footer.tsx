@@ -13,11 +13,12 @@ type FooterLink = { label: string; to: string; external?: boolean };
 
 const FOOTER_SUPPORT: FooterLink[] = [
   { label: 'Order Tracking', to: '/track-order' },
-  { label: 'Privacy Policy', to: 'https://zyraluxe.in/privacy-policy/', external: true },
+  { label: 'Shipping Policy', to: '/shipping-policy' },
 ];
 
 const FOOTER_COMPANY: FooterLink[] = [
-  { label: 'Return Policy', to: 'https://zyraluxe.in/return-policy/', external: true },
+  { label: 'Privacy Policy', to: '/privacy-policy' },
+  { label: 'Return Policy', to: '/return-policy' },
 ];
 
 const FOOTER_PAYMENT_ICONS = ['bi-credit-card', 'bi-wallet2', 'bi-patch-check', 'bi-shield-check'];
@@ -57,7 +58,7 @@ const Footer = memo(function Footer() {
         <div className="row g-4 g-lg-5 align-items-start">
           <div className="col-12 col-lg-6">
             <div className="footer-brand">
-              <h3>ShopPrime</h3>
+              <img src="/site-logo.png" alt="Zyra Luxe" className="footer-brand-logo" />
               <p>
                 The premium destination for the modern technologist. We curate elite hardware and accessories designed to elevate your digital lifestyle. Quality isn't an option; it's our standard.
               </p>
@@ -106,7 +107,7 @@ const Footer = memo(function Footer() {
         <div className="container">
           <div className="footer-meta">
             <div className="footer-meta-left">
-              <span>&copy; 2024 ShopPrime. All rights reserved.</span>
+              <span>&copy; 2026 Zyra Luxe. All rights reserved.</span>
             </div>
 
             <div className="footer-meta-right">
