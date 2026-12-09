@@ -594,6 +594,15 @@ final class Zyra_Luxe_Headless_API {
         return sanitize_text_field($code);
     }
 
+    private static function coupon_error_message($error, string $fallback = 'Coupon code could not be applied.'): string {
+        if (is_wp_error($error)) {
+            $msg = $error->get_error_message();
+            if (is_string($msg) && trim($msg) !== '') return $msg;
+        }
+        if (is_string($error) && trim($error) !== '') return $error;
+        return $fallback;
+    }
+
     private static function coupon_discount_totals(WC_Order $order, string $code): array {
         $code = self::normalize_coupon_code($code);
         $discount_ex_tax = 0.0;
