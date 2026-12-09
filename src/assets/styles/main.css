@@ -5905,6 +5905,11 @@ input[type="range"]::-moz-range-thumb {
   font-weight: 600;
   cursor: pointer;
   transition: background 0.3s;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  text-decoration: none;
 }
 
 .add-to-cart-btn:hover {
