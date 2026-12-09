@@ -630,6 +630,7 @@ final class Zyra_Luxe_Headless_API {
             return new WP_Error('zyra_coupon_invalid', 'Coupon code is not valid.');
         }
 
+        // Pre-validate (gives clearer errors for restrictions/min spend/etc.) without mutating the order.
         if (class_exists('WC_Discounts')) {
             $discounts = new WC_Discounts($order);
             $is_valid = $discounts->is_coupon_valid($coupon);
@@ -637,17 +638,16 @@ final class Zyra_Luxe_Headless_API {
                 $msg = $is_valid->get_error_message();
                 return new WP_Error('zyra_coupon_invalid', $msg ? $msg : 'Coupon code is not valid.');
             }
-            $applied = $discounts->apply_coupon($coupon);
-            if (is_wp_error($applied)) {
-                $msg = $applied->get_error_message();
-                return new WP_Error('zyra_coupon_invalid', $msg ? $msg : 'Coupon code could not be applied.');
-            }
         }
 
+        // Apply to the actual order once.
         $result = $order->apply_coupon($code);
         if (is_wp_error($result)) {
             $msg = $result->get_error_message();
             return new WP_Error('zyra_coupon_invalid', $msg ? $msg : 'Coupon code could not be applied.');
+        }
+        if ($result === false) {
+            return new WP_Error('zyra_coupon_invalid', 'Coupon code could not be applied.');
         }
 
         // Ensure totals reflect the coupon.
@@ -670,48 +670,51 @@ final class Zyra_Luxe_Headless_API {
         $code = self::normalize_coupon_code((string) ($body['coupon_code'] ?? $body['code'] ?? $body['coupon'] ?? ''));
         if ($code === '') return self::error('Please enter a coupon code.', 400, 'zyra_coupon_required');
 
-        // Build a temporary order from the same payload, but do not persist coupon metadata as a real checkout.
-        $temp = self::make_order(array_merge($body, ['coupon_code' => $code]), false, true);
-        if (is_wp_error($temp)) return $temp;
+        try {
+            // Build a temporary order from the same payload, but do not persist coupon metadata as a real checkout.
+            $temp = self::make_order(array_merge($body, ['coupon_code' => $code]), false, true);
+            if (is_wp_error($temp)) return $temp;
 
-        $totals = self::coupon_discount_totals($temp, $code);
-        $discount_total = (float) ($totals['discount_total'] ?? 0);
-        $discount_ex_tax = (float) ($totals['discount_ex_tax'] ?? 0);
-        $discount_tax = (float) ($totals['discount_tax'] ?? 0);
-        $subtotal = (float) $temp->get_subtotal();
-        $shipping_total = (float) $temp->get_shipping_total();
-        $fee_total = (float) $temp->get_fee_total();
-        $tax_total = (float) $temp->get_total_tax();
-        $total = (float) $temp->get_total();
-        $coupon = new WC_Coupon($code);
-        $coupon_id = $temp->get_id() ? $coupon->get_id() : 0;
-        $temp_id = $temp->get_id();
-        // Clean up temporary order.
-        $temp->delete(true);
+            $totals = self::coupon_discount_totals($temp, $code);
+            $discount_total = (float) ($totals['discount_total'] ?? 0);
+            $discount_ex_tax = (float) ($totals['discount_ex_tax'] ?? 0);
+            $discount_tax = (float) ($totals['discount_tax'] ?? 0);
+            $subtotal = (float) $temp->get_subtotal();
+            $shipping_total = (float) $temp->get_shipping_total();
+            $fee_total = (float) $temp->get_fee_total();
+            $tax_total = (float) $temp->get_total_tax();
+            $total = (float) $temp->get_total();
+            $coupon = new WC_Coupon($code);
+            $coupon_id = $temp->get_id() ? $coupon->get_id() : 0;
+            // Clean up temporary order.
+            $temp->delete(true);
 
-        if ($discount_total <= 0) {
-            return self::error('This coupon does not apply to the selected items.', 400, 'zyra_coupon_not_applicable');
+            if ($discount_total <= 0) {
+                return self::error('This coupon does not apply to the selected items.', 400, 'zyra_coupon_not_applicable');
+            }
+
+            return new WP_REST_Response([
+                'valid' => true,
+                'message' => 'Coupon applied successfully.',
+                'coupon' => [
+                    'code' => $code,
+                    'id' => $coupon_id,
+                    'discount_type' => $coupon->get_discount_type(),
+                    'amount' => (float) $coupon->get_amount(),
+                    'description' => (string) $coupon->get_description(),
+                ],
+                'discount' => wc_format_decimal($discount_ex_tax, 2),
+                'discount_tax' => wc_format_decimal($discount_tax, 2),
+                'discount_total' => wc_format_decimal($discount_total, 2),
+                'subtotal' => wc_format_decimal($subtotal, 2),
+                'shipping_total' => wc_format_decimal($shipping_total, 2),
+                'fee_total' => wc_format_decimal($fee_total, 2),
+                'tax_total' => wc_format_decimal($tax_total, 2),
+                'total' => wc_format_decimal($total, 2),
+            ], 200);
+        } catch (\Throwable $e) {
+            return self::error('Could not validate coupon: ' . $e->getMessage(), 500, 'zyra_coupon_validate_failed');
         }
-
-        return new WP_REST_Response([
-            'valid' => true,
-            'message' => 'Coupon applied successfully.',
-            'coupon' => [
-                'code' => $code,
-                'id' => $coupon_id,
-                'discount_type' => $coupon->get_discount_type(),
-                'amount' => (float) $coupon->get_amount(),
-                'description' => (string) $coupon->get_description(),
-            ],
-            'discount' => wc_format_decimal($discount_ex_tax, 2),
-            'discount_tax' => wc_format_decimal($discount_tax, 2),
-            'discount_total' => wc_format_decimal($discount_total, 2),
-            'subtotal' => wc_format_decimal($subtotal, 2),
-            'shipping_total' => wc_format_decimal($shipping_total, 2),
-            'fee_total' => wc_format_decimal($fee_total, 2),
-            'tax_total' => wc_format_decimal($tax_total, 2),
-            'total' => wc_format_decimal($total, 2),
-        ], 200);
     }
 
     private static function make_order(array $body, bool $booking = false, bool $for_validation = false) {
