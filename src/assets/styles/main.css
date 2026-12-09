@@ -927,9 +927,13 @@ header {
 }
 
 .footer {
-  padding: 8rem 0rem 2rem;
   border-top: 1px solid var(--line);
-  background: #0b0b0c;
+  background-color: #0b0b0c;
+  background-image: url(https://zyraluxe.in/wp-content/uploads/2026/12/4be75701-c0dd-4426-aaaa-18a68f98ba81.png);
+  background-position: right;
+  background-size: cover;
+  background-repeat: no-repeat;
+  padding: 8rem 0 2rem;
 }
 
 .footer-bottom {
