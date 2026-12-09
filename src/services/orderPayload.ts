@@ -21,6 +21,8 @@ export interface CheckoutOrderPayloadInput {
   paymentMethod?: string;
   paymentBrand?: string;
   billingNote?: string;
+  couponCode?: string;
+  discountTotal?: number;
 }
 
 /**
@@ -56,5 +58,8 @@ export function buildCheckoutOrderPayload(input: CheckoutOrderPayloadInput): Rec
     paymentBrand: input.paymentBrand ?? 'Razorpay',
     paymentGateway: 'razorpay',
     billingNote: input.billingNote ?? `Paid via ${input.paymentBrand ?? 'Razorpay'}`,
+    coupon_code: input.couponCode || '',
+    couponCode: input.couponCode || '',
+    discount_total: input.discountTotal ?? 0,
   };
 }

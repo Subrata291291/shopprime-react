@@ -137,6 +137,11 @@ final class Zyra_Luxe_Headless_API {
             'callback' => [__CLASS__, 'create_booking'],
             'permission_callback' => '__return_true',
         ]);
+        register_rest_route(self::NAMESPACE, '/coupon/validate', [
+            'methods' => WP_REST_Server::CREATABLE,
+            'callback' => [__CLASS__, 'validate_coupon'],
+            'permission_callback' => '__return_true',
+        ]);
         register_rest_route(self::NAMESPACE, '/customer/address', [
             'methods' => WP_REST_Server::READABLE,
             'callback' => [__CLASS__, 'get_address'],
@@ -580,7 +585,127 @@ final class Zyra_Luxe_Headless_API {
         ];
     }
 
-    private static function make_order(array $body, bool $booking = false) {
+    private static function normalize_coupon_code($raw): string {
+        if (function_exists('wc_format_coupon_code')) {
+            $code = wc_format_coupon_code((string) $raw);
+        } else {
+            $code = strtolower(trim((string) $raw));
+        }
+        return sanitize_text_field($code);
+    }
+
+    private static function coupon_discount_totals(WC_Order $order, string $code): array {
+        $code = self::normalize_coupon_code($code);
+        $discount_ex_tax = 0.0;
+        $discount_tax = 0.0;
+        foreach ($order->get_items('coupon') as $coupon_item) {
+            $item_code = self::normalize_coupon_code($coupon_item->get_code());
+            if ($item_code !== $code) continue;
+            $discount_ex_tax += (float) $coupon_item->get_discount();
+            $discount_tax += (float) $coupon_item->get_discount_tax();
+        }
+        return [
+            'discount_ex_tax' => wc_round_discount($discount_ex_tax, 2),
+            'discount_tax' => wc_round_discount($discount_tax, 2),
+            'discount_total' => wc_round_discount($discount_ex_tax + $discount_tax, 2),
+        ];
+    }
+
+    private static function apply_coupon_to_order(WC_Order $order, string $code) {
+        $code = self::normalize_coupon_code($code);
+        if ($code === '') return new WP_Error('zyra_coupon_required', 'Please enter a coupon code.');
+
+        $coupon = new WC_Coupon($code);
+        $coupon_id = $coupon->get_id();
+        if (!$coupon_id) {
+            return new WP_Error('zyra_coupon_invalid', 'Coupon code is not valid.');
+        }
+
+        if (class_exists('WC_Discounts')) {
+            $discounts = new WC_Discounts($order);
+            $is_valid = $discounts->is_coupon_valid($coupon);
+            if (is_wp_error($is_valid)) {
+                $msg = $is_valid->get_error_message();
+                return new WP_Error('zyra_coupon_invalid', $msg ? $msg : 'Coupon code is not valid.');
+            }
+            $applied = $discounts->apply_coupon($coupon);
+            if (is_wp_error($applied)) {
+                $msg = $applied->get_error_message();
+                return new WP_Error('zyra_coupon_invalid', $msg ? $msg : 'Coupon code could not be applied.');
+            }
+        }
+
+        $result = $order->apply_coupon($code);
+        if (is_wp_error($result)) {
+            $msg = $result->get_error_message();
+            return new WP_Error('zyra_coupon_invalid', $msg ? $msg : 'Coupon code could not be applied.');
+        }
+
+        // Ensure totals reflect the coupon.
+        $order->calculate_totals(false);
+        $totals = self::coupon_discount_totals($order, $code);
+        if (($totals['discount_total'] ?? 0) <= 0) {
+            // Remove coupon if it produced no discount.
+            $order->remove_coupon($code);
+            $order->calculate_totals(false);
+            return new WP_Error('zyra_coupon_not_applicable', 'This coupon does not apply to the selected items.');
+        }
+
+        return $totals;
+    }
+
+    public static function validate_coupon(WP_REST_Request $request) {
+        $woocommerce_error = self::require_woocommerce();
+        if ($woocommerce_error) return $woocommerce_error;
+        $body = self::body($request);
+        $code = self::normalize_coupon_code((string) ($body['coupon_code'] ?? $body['code'] ?? $body['coupon'] ?? ''));
+        if ($code === '') return self::error('Please enter a coupon code.', 400, 'zyra_coupon_required');
+
+        // Build a temporary order from the same payload, but do not persist coupon metadata as a real checkout.
+        $temp = self::make_order(array_merge($body, ['coupon_code' => $code]), false, true);
+        if (is_wp_error($temp)) return $temp;
+
+        $totals = self::coupon_discount_totals($temp, $code);
+        $discount_total = (float) ($totals['discount_total'] ?? 0);
+        $discount_ex_tax = (float) ($totals['discount_ex_tax'] ?? 0);
+        $discount_tax = (float) ($totals['discount_tax'] ?? 0);
+        $subtotal = (float) $temp->get_subtotal();
+        $shipping_total = (float) $temp->get_shipping_total();
+        $fee_total = (float) $temp->get_fee_total();
+        $tax_total = (float) $temp->get_total_tax();
+        $total = (float) $temp->get_total();
+        $coupon = new WC_Coupon($code);
+        $coupon_id = $temp->get_id() ? $coupon->get_id() : 0;
+        $temp_id = $temp->get_id();
+        // Clean up temporary order.
+        $temp->delete(true);
+
+        if ($discount_total <= 0) {
+            return self::error('This coupon does not apply to the selected items.', 400, 'zyra_coupon_not_applicable');
+        }
+
+        return new WP_REST_Response([
+            'valid' => true,
+            'message' => 'Coupon applied successfully.',
+            'coupon' => [
+                'code' => $code,
+                'id' => $coupon_id,
+                'discount_type' => $coupon->get_discount_type(),
+                'amount' => (float) $coupon->get_amount(),
+                'description' => (string) $coupon->get_description(),
+            ],
+            'discount' => wc_format_decimal($discount_ex_tax, 2),
+            'discount_tax' => wc_format_decimal($discount_tax, 2),
+            'discount_total' => wc_format_decimal($discount_total, 2),
+            'subtotal' => wc_format_decimal($subtotal, 2),
+            'shipping_total' => wc_format_decimal($shipping_total, 2),
+            'fee_total' => wc_format_decimal($fee_total, 2),
+            'tax_total' => wc_format_decimal($tax_total, 2),
+            'total' => wc_format_decimal($total, 2),
+        ], 200);
+    }
+
+    private static function make_order(array $body, bool $booking = false, bool $for_validation = false) {
         $woocommerce_error = self::require_woocommerce();
         if ($woocommerce_error) return $woocommerce_error;
         $items = isset($body['items']) && is_array($body['items']) ? $body['items'] : [];
@@ -745,7 +870,21 @@ final class Zyra_Luxe_Headless_API {
         // Shipping-rate selection is intentionally disabled (Shiprocket postponed).
         // Do not accept browser-submitted shipping amounts/methods; no fabricated shipping charge is added.
 
-        $order->calculate_totals();
+        $order->calculate_totals(false);
+
+        // Apply WooCommerce coupon (validated server-side). For temporary validation orders we still
+        // apply it so totals/discount are accurate, but we do not persist coupon meta on real orders.
+        $coupon_code = self::normalize_coupon_code((string) ($body['coupon_code'] ?? $body['coupon'] ?? $body['couponCode'] ?? ''));
+        if ($coupon_code !== '') {
+            $coupon_result = self::apply_coupon_to_order($order, $coupon_code);
+            if (is_wp_error($coupon_result)) {
+                $order->delete(true);
+                return self::error(self::coupon_error_message($coupon_result, 'Coupon code could not be applied.'), 400, $coupon_result->get_error_code() ?: 'zyra_coupon_invalid');
+            }
+            $order->update_meta_data('_zyra_coupon_code', $coupon_code);
+            $order->update_meta_data('_zyra_coupon_discount', wc_format_decimal((float) ($coupon_result['discount_total'] ?? 0), 2));
+            $order->calculate_totals(false);
+        }
         $order->update_meta_data('_zyra_headless_source', 'react');
         $order->update_meta_data('_zyra_headless_payment_token', self::random_token(32));
         $guest_access_token = self::random_token(32);
@@ -805,6 +944,9 @@ final class Zyra_Luxe_Headless_API {
             'total' => $order->get_total(),
             'total_tax' => $order->get_total_tax(),
             'shipping_total' => $order->get_shipping_total(),
+            'discount_total' => $order->get_discount_total(),
+            'discount_tax' => $order->get_discount_tax(),
+            'coupon_codes' => $order->get_coupon_codes(),
             'date_created' => $order->get_date_created() ? $order->get_date_created()->date('c') : '',
             'date_modified' => $order->get_date_modified() ? $order->get_date_modified()->date('c') : '',
             'date_paid' => $order->get_date_paid() ? $order->get_date_paid()->date('c') : '',

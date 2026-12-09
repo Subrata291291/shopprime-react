@@ -680,6 +680,7 @@ export const wpService = {
       payment_method: 'razorpay',
       payment_method_title: orderData.paymentMethod || 'Pending payment',
       storefront_url: window.location.origin,
+      coupon_code: orderData.couponCode || orderData.coupon_code || '',
       items: orderData.items?.map((item: any) => ({
         product_id: item.product?.id ?? item.product_id ?? item.id,
         quantity: item.quantity ?? item.qty ?? 1,
@@ -701,6 +702,27 @@ export const wpService = {
       guestOrderToken: data.guest_order_token || '',
       ...orderData,
     };
+  },
+
+  async validateCoupon(payload: { couponCode: string; items: any[]; email?: string }): Promise<any> {
+    if (isMockMode()) return null;
+    if (!isWpConfigured()) throw new Error('Zyraluxe coupon API is not configured.');
+    const { data } = await headlessApi.post('/coupon/validate', {
+      coupon_code: payload.couponCode,
+      code: payload.couponCode,
+      email: payload.email,
+      items: (payload.items || []).map((item: any) => ({
+        product_id: item.product?.id ?? item.product_id ?? item.id,
+        quantity: item.quantity ?? item.qty ?? 1,
+        selectedColor: item.selectedColor,
+        selectedSize: item.selectedSize,
+        variation_id: item.variationId ?? item.variation_id,
+        variationId: item.variationId ?? item.variation_id,
+        selectedAttributes: item.selectedAttributes ?? item.variation ?? item.attributes,
+        variation: item.selectedAttributes ?? item.variation ?? item.attributes,
+      })),
+    });
+    return data;
   },
 
   async createRazorpayOrder(orderId: number, paymentToken?: string): Promise<any> {

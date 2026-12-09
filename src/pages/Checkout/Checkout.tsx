@@ -47,16 +47,21 @@ type AddressForm = {
   isDefault: boolean;
 };
 
-const GuestCheckout = ({ items, subtotal, onComplete, onLogin, submitting }: {
+const GuestCheckout = ({ items, subtotal, onComplete, onLogin, submitting, couponCode, setCouponCode, appliedCoupon, couponError, couponApplying, onApplyCoupon, onRemoveCoupon, setCouponError }: {
   items: any[];
   subtotal: number;
   onComplete: (data: any) => void;
   onLogin: () => void;
   submitting: boolean;
+  couponCode: string;
+  setCouponCode: (v: string) => void;
+  appliedCoupon: { code: string; discountTotal: number; message?: string } | null;
+  couponError: string;
+  couponApplying: boolean;
+  onApplyCoupon: () => void;
+  onRemoveCoupon: () => void;
+  setCouponError: (v: string) => void;
 }) => {
-
-  const [promoCode, setPromoCode] = useState('');
-  const [promoApplied, setPromoApplied] = useState(false);
   const [email, setEmail] = useState('');
   const [firstName, setFirstName] = useState('');
   const [lastName, setLastName] = useState('');
@@ -65,16 +70,9 @@ const GuestCheckout = ({ items, subtotal, onComplete, onLogin, submitting }: {
   const [postalCode, setPostalCode] = useState('');
   const [phone, setPhone] = useState('');
 
-  const discount = promoApplied ? subtotal * 0.1 : 0;
-  const finalSubtotal = subtotal - discount;
+  const discount = appliedCoupon ? Math.min(subtotal, Math.max(0, Number(appliedCoupon.discountTotal) || 0)) : 0;
+  const finalSubtotal = Math.max(0, subtotal - discount);
   const total = finalSubtotal;
-
-  const applyPromo = () => {
-    const code = promoCode.trim().toUpperCase();
-    if (code === 'PRIME10' || code === 'WELCOME10') {
-      setPromoApplied(true);
-    }
-  };
 
   const handleGuestSubmit = () => {
     // Basic validation
@@ -85,7 +83,9 @@ const GuestCheckout = ({ items, subtotal, onComplete, onLogin, submitting }: {
 
     onComplete({
       total,
-      subtotal: finalSubtotal,
+      subtotal,
+      discountTotal: discount,
+      couponCode: appliedCoupon?.code || '',
       shipping: 0,
       shippingMethod: '',
       tax: 0,
@@ -96,8 +96,8 @@ const GuestCheckout = ({ items, subtotal, onComplete, onLogin, submitting }: {
       city,
       postalCode,
       phone,
-
       paymentMethod: 'Razorpay',
+      paymentBrand: 'Razorpay',
     });
   };
 
@@ -191,7 +191,9 @@ const GuestCheckout = ({ items, subtotal, onComplete, onLogin, submitting }: {
               );
             })}
           </div>
-          <div className="price-line"><span className="price-label">Subtotal</span><span className="price-value" id="guest-subtotal">{promoApplied ? <><span style={{ textDecoration: 'line-through', color: '#777' }}>{formatCurrency(subtotal)}</span> <span style={{ color: '#4dff4d' }}>{formatCurrency(finalSubtotal)}</span></> : formatCurrency(subtotal)}</span></div>
+          <div className="price-line"><span className="price-label">Subtotal</span><span className="price-value" id="guest-subtotal">{formatCurrency(subtotal)}</span></div>
+          <div className="price-line"><span className="price-label">Discount</span><span className="price-value discount">-{formatCurrency(discount)}</span></div>
+          {appliedCoupon && <div className="price-line"><span className="price-label">Coupon ({appliedCoupon.code})</span><span className="price-value" style={{ color: '#22C55E', fontWeight: 600 }}>Applied</span></div>}
           <div className="price-line"><span className="price-label">Shipping</span><span className="price-value" style={{ color: '#22C55E', fontWeight: 600 }}>Free Shipping</span></div>
           <div className="price-total"><span className="price-total-label">Total</span><span className="price-total-value guest-total-amount">{formatCurrency(total)}</span></div>
           <button type="button" className="confirm-btn guest-purchase-btn" style={{ background: '#ff6b35' }} onClick={handleGuestSubmit} disabled={submitting}>
@@ -203,11 +205,17 @@ const GuestCheckout = ({ items, subtotal, onComplete, onLogin, submitting }: {
         </div>
         <div className="price-section guest-only mt-3">
           <div className="promo-box d-flex gap-2">
-            <input type="text" className="form-control promo-input flex-grow-1" placeholder="Promo code" value={promoCode} onChange={(e) => setPromoCode(e.target.value)} disabled={promoApplied} />
-            <button className="btn btn-outline-light promo-btn" type="button" onClick={applyPromo} disabled={promoApplied}>
-              {promoApplied ? 'Applied' : 'Apply'}
-            </button>
+            <input type="text" className="form-control promo-input flex-grow-1" placeholder="Promo code" value={couponCode} onChange={(e) => { setCouponCode(e.target.value); if (couponError) setCouponError(''); }} disabled={couponApplying} />
+            {appliedCoupon ? (
+              <button className="btn btn-outline-light promo-btn" type="button" onClick={onRemoveCoupon} disabled={couponApplying}>Remove</button>
+            ) : (
+              <button className="btn btn-outline-light promo-btn" type="button" onClick={onApplyCoupon} disabled={couponApplying || !couponCode.trim()}>
+                {couponApplying ? 'Applying...' : 'Apply'}
+              </button>
+            )}
           </div>
+          {appliedCoupon && <div style={{ marginTop: '0.8rem', color: '#22C55E', fontSize: '1.2rem', fontWeight: 600 }}>{appliedCoupon.message || 'Coupon applied successfully.'}</div>}
+          {couponError && <div style={{ marginTop: '0.8rem', color: '#ff6b6b', fontSize: '1.2rem' }}>{couponError}</div>}
         </div>
       </div>
     </div>
@@ -225,6 +233,10 @@ export default function Checkout() {
   }, [isLoggedIn]);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState('');
+  const [couponCode, setCouponCode] = useState('');
+  const [appliedCoupon, setAppliedCoupon] = useState<{ code: string; discountTotal: number; message?: string } | null>(null);
+  const [couponError, setCouponError] = useState('');
+  const [couponApplying, setCouponApplying] = useState(false);
 
   const [savedAddresses, setSavedAddresses] = useState<Address[]>([]);
   const [selectedAddressId, setSelectedAddressId] = useState<string | number | null>(null);
@@ -383,7 +395,53 @@ export default function Checkout() {
   };
 
   const selectedAddress = savedAddresses.find((addr) => String(addr.id) === String(selectedAddressId)) || null;
-  const loggedInTotal = subtotal;
+  const discountTotal = appliedCoupon ? Math.min(subtotal, Math.max(0, Number(appliedCoupon.discountTotal) || 0)) : 0;
+  const payableTotal = Math.max(0, subtotal - discountTotal);
+  const loggedInTotal = payableTotal;
+
+  useEffect(() => {
+    // Coupon discount depends on cart contents; clear stale coupon when cart changes.
+    setAppliedCoupon(null);
+    setCouponError('');
+  }, [items, subtotal]);
+
+  const handleApplyCoupon = async () => {
+    const code = couponCode.trim();
+    if (!code) {
+      setCouponError('Please enter a coupon code.');
+      setAppliedCoupon(null);
+      return;
+    }
+    if (!items.length) {
+      setCouponError('Your cart is empty.');
+      return;
+    }
+    setCouponApplying(true);
+    setCouponError('');
+    try {
+      const result = await api.validateCoupon({ couponCode: code, items, email: user?.email || '' });
+      const discount = Number(result?.discount_total ?? result?.discount ?? 0);
+      if (!result?.valid || !(discount > 0)) {
+        setAppliedCoupon(null);
+        setCouponError(result?.message || 'Coupon code is not valid.');
+        return;
+      }
+      const normalizedCode = String(result?.coupon?.code || code).trim().toUpperCase();
+      setAppliedCoupon({ code: normalizedCode, discountTotal: discount, message: result?.message || 'Coupon applied successfully.' });
+      setCouponCode(normalizedCode);
+      setCouponError('');
+    } catch (e: any) {
+      setAppliedCoupon(null);
+      setCouponError(e?.response?.data?.message || e?.message || 'Coupon code is not valid.');
+    } finally {
+      setCouponApplying(false);
+    }
+  };
+
+  const handleRemoveCoupon = () => {
+    setAppliedCoupon(null);
+    setCouponError('');
+  };
 
   const handleComplete = async (data: any) => {
     if (submitting) return;
@@ -569,7 +627,21 @@ export default function Checkout() {
         {mode === 'guest' ? (
           <>
             {submitError && <div className="alert alert-danger py-2 mb-3" style={{ background: 'rgba(239,68,68,0.15)', border: '1px solid rgba(239,68,68,0.3)', color: '#ef4444', borderRadius: '8px', fontSize: '1.3rem' }}>{submitError}</div>}
-            <GuestCheckout items={items} subtotal={subtotal} onComplete={handleComplete} onLogin={() => setMode('logged-in')} submitting={submitting} />
+            <GuestCheckout
+              items={items}
+              subtotal={subtotal}
+              onComplete={handleComplete}
+              onLogin={() => setMode('logged-in')}
+              submitting={submitting}
+              couponCode={couponCode}
+              setCouponCode={setCouponCode}
+              appliedCoupon={appliedCoupon}
+              couponError={couponError}
+              couponApplying={couponApplying}
+              onApplyCoupon={handleApplyCoupon}
+              onRemoveCoupon={handleRemoveCoupon}
+              setCouponError={setCouponError}
+            />
           </>
         ) : (
           <div className="checkout-container">
@@ -660,7 +732,8 @@ export default function Checkout() {
               <div className="price-section">
                 <h3 className="price-section-title">PRICE DETAILS</h3>
                 <div className="price-line"><span className="price-label">Price ({items.length} {items.length === 1 ? 'item' : 'items'})</span><span className="price-value">{formatCurrency(subtotal)}</span></div>
-                <div className="price-line"><span className="price-label">Discount</span><span className="price-value discount">-{formatCurrency(0)}</span></div>
+                <div className="price-line"><span className="price-label">Discount</span><span className="price-value discount">-{formatCurrency(discountTotal)}</span></div>
+                {appliedCoupon && <div className="price-line"><span className="price-label">Coupon ({appliedCoupon.code})</span><span className="price-value" style={{ color: '#22C55E', fontWeight: 600 }}>Applied</span></div>}
                 <div className="price-line"><span className="price-label">Shipping</span><span className="price-value" style={{ color: '#22C55E', fontWeight: 600 }}>Free Shipping</span></div>
                 <div className="price-total"><span className="price-total-label">Total Amount</span><span className="price-total-value">{formatCurrency(loggedInTotal)}</span></div>
                 <button
@@ -669,6 +742,8 @@ export default function Checkout() {
                   onClick={() => handleComplete({
                     total: loggedInTotal,
                     subtotal,
+                    discountTotal,
+                    couponCode: appliedCoupon?.code || '',
                     shipping: 0,
                     tax: 0,
                     paymentMethod: 'Razorpay',
@@ -684,6 +759,20 @@ export default function Checkout() {
                   {submitting ? 'Processing...' : 'CONFIRM ORDER'} <i className="bi bi-arrow-right"></i>
                 </button>
                 <div className="security-message"><i className="bi bi-shield-check"></i> Safe and Secure Payments. Easy returns.</div>
+              </div>
+              <div className="price-section mt-3">
+                <div className="promo-box d-flex gap-2">
+                  <input type="text" className="form-control promo-input flex-grow-1" placeholder="Promo code" value={couponCode} onChange={(e) => { setCouponCode(e.target.value); if (couponError) setCouponError(''); }} disabled={couponApplying} />
+                  {appliedCoupon ? (
+                    <button className="btn btn-outline-light promo-btn" type="button" onClick={handleRemoveCoupon} disabled={couponApplying}>Remove</button>
+                  ) : (
+                    <button className="btn btn-outline-light promo-btn" type="button" onClick={handleApplyCoupon} disabled={couponApplying || !couponCode.trim()}>
+                      {couponApplying ? 'Applying...' : 'Apply'}
+                    </button>
+                  )}
+                </div>
+                {appliedCoupon && <div style={{ marginTop: '0.8rem', color: '#22C55E', fontSize: '1.2rem', fontWeight: 600 }}>{appliedCoupon.message || 'Coupon applied successfully.'}</div>}
+                {couponError && <div style={{ marginTop: '0.8rem', color: '#ff6b6b', fontSize: '1.2rem' }}>{couponError}</div>}
               </div>
             </div>
           </div>

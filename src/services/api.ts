@@ -115,6 +115,30 @@ export const api = {
     return wpService.lookupGuestOrder(orderId, billingEmail);
   },
 
+  validateCoupon: async (payload: { couponCode: string; items: any[]; email?: string }) => {
+    if (isMockMode()) {
+      const code = String(payload.couponCode || '').trim().toUpperCase();
+      if (!code) throw new Error('Please enter a coupon code.');
+      if (code === 'WELCOME10' || code === 'PRIME10') {
+        const subtotal = (payload.items || []).reduce((sum: number, item: any) => {
+          const price = (typeof item?.variationPrice === 'number' && item.variationPrice > 0) ? item.variationPrice : (item?.product?.price || 0);
+          return sum + (price * (Number(item?.quantity) || 1));
+        }, 0);
+        const discount = Math.round(subtotal * 0.10 * 100) / 100;
+        return delay({
+          valid: true,
+          message: 'Coupon applied successfully.',
+          coupon: { code, discount_type: 'percent', amount: 10 },
+          discount_total: discount.toFixed(2),
+          total: (subtotal - discount).toFixed(2),
+        });
+      }
+      throw new Error('Coupon code is not valid.');
+    }
+    if (!isWpConfigured()) throw new Error('Zyraluxe coupon API is not configured.');
+    return wpService.validateCoupon(payload);
+  },
+
   createOrder: async (orderData: any) => {
     if (isMockMode()) {
       const normalizeItem = (item: any): MockOrderItem => ({
