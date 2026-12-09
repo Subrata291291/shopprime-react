@@ -3,7 +3,7 @@ const isPlaceholderValue = (value: string): boolean => {
   return !normalized || normalized.includes('dummy') || normalized.includes('example') || normalized.includes('your_') || normalized.includes('changeme');
 };
 
-const TOKEN_KEY = 'shopprime_token';
+const TOKEN_KEY = 'Zyraluxe_token';
 
 const config = {
   wpUrl: (import.meta.env.VITE_WP_URL || 'https://zyraluxe.in').replace(/\/$/, ''),

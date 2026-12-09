@@ -47,7 +47,7 @@ export default function ThankYou() {
 
   useEffect(() => {
     if (!order) {
-      const stored = window.sessionStorage.getItem('shopprime_last_order');
+      const stored = window.sessionStorage.getItem('Zyraluxe_last_order');
       if (stored) {
         try {
           setOrder(JSON.parse(stored));
@@ -108,12 +108,12 @@ export default function ThankYou() {
   useEffect(() => {
     if (!order) return;
     try {
-      window.sessionStorage.setItem('shopprime_last_order', JSON.stringify(order));
+      window.sessionStorage.setItem('Zyraluxe_last_order', JSON.stringify(order));
     } catch {
       // ignore storage errors
     }
     try {
-      window.dispatchEvent(new CustomEvent('shopprime:order', { detail: order }));
+      window.dispatchEvent(new CustomEvent('Zyraluxe:order', { detail: order }));
     } catch {
       // ignore
     }

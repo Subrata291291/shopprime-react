@@ -21,7 +21,7 @@ type CacheResult<T> = {
   source: 'memory' | 'idb' | 'network' | 'stale';
 };
 
-const DB_NAME = 'shopprime-catalog-cache';
+const DB_NAME = 'Zyraluxe-catalog-cache';
 const STORE_NAME = 'entries';
 const DB_VERSION = 1;
 

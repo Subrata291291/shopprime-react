@@ -1,7 +1,7 @@
 from pathlib import Path
 import re
-backup_root = Path(r'd:\backup\shopprime-html')
-react_root = Path(r'd:\OneDrive\Desktop\shopprime-react')
+backup_root = Path(r'd:\backup\ZyraLuxe-html')
+react_root = Path(r'd:\OneDrive\Desktop\ZyraLuxe-react')
 html_paths = sorted(backup_root.glob('*.html'))
 react_paths = sorted(react_root.rglob('*.tsx'))
 pattern_html = re.compile(r'class\s*=\s*["\']([^"\']+)["\']')

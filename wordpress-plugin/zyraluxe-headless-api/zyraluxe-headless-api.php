@@ -1,4 +1,4 @@
-﻿<?php
+<?php
 /**
  * Plugin Name: Zyra Luxe Headless API
  * Description: Headless authentication, customer data, WooCommerce checkout, and booking/order endpoints for the Zyra Luxe React storefront.
@@ -43,7 +43,7 @@ final class Zyra_Luxe_Headless_API {
             'http://localhost:4173',
             'http://127.0.0.1:5173',
             'http://127.0.0.1:4173',
-            'https://shopprime-react.netlify.app',
+            'https://zyraluxe.in',
         ];
         $allowed = apply_filters('zyra_headless_allowed_origins', $allowed);
 
@@ -197,7 +197,7 @@ final class Zyra_Luxe_Headless_API {
             'http://localhost:4173',
             'http://127.0.0.1:5173',
             'http://127.0.0.1:4173',
-            'https://shopprime-react.netlify.app',
+            'https://zyraluxe.in',
         ]);
 
         if ($origin && in_array($origin, $allowed, true)) {
@@ -215,7 +215,7 @@ final class Zyra_Luxe_Headless_API {
             'http://localhost:4173',
             'http://127.0.0.1:5173',
             'http://127.0.0.1:4173',
-            'https://shopprime-react.netlify.app',
+            'https://zyraluxe.in',
         ]);
     }
 

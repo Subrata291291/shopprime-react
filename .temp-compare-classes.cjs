@@ -1,7 +1,7 @@
 const fs = require('fs');
 const path = require('path');
-const root = path.resolve('D:/backup/shopprime-html');
-const react = path.resolve('D:/OneDrive/Desktop/shopprime-react/src');
+const root = path.resolve('D:/backup/ZyraLuxe-html');
+const react = path.resolve('D:/OneDrive/Desktop/ZyraLuxe-react/src');
 const htmlClasses = new Set();
 for (const file of fs.readdirSync(root).filter(f => f.endsWith('.html'))) {
   const text = fs.readFileSync(path.join(root, file), 'utf8');

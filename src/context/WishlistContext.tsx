@@ -13,7 +13,7 @@ interface WishlistContextValue {
 
 const WishlistContext = createContext<WishlistContextValue | null>(null);
 
-const STORAGE_KEY = 'shopprime_wishlist';
+const STORAGE_KEY = 'Zyraluxe_wishlist';
 
 export function WishlistProvider({ children }: { children: React.ReactNode }) {
   const [items, setItems] = useState<Product[]>(() => {

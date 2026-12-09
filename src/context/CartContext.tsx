@@ -5,7 +5,7 @@ import { cartReducer, parseStoredCart } from './cartReducer';
 import type { CartState } from './cartReducer';
 
 // ─── State ────────────────────────────────────────────────────────────────────
-const STORAGE_KEY = 'shopprime_cart';
+const STORAGE_KEY = 'Zyraluxe_cart';
 const initialState: CartState = { items: [] };
 
 function getInitialState(): CartState {

@@ -70,7 +70,7 @@ export default function AuthModal({ open, onClose }: AuthModalProps) {
         className="auth-modal"
         role="dialog"
         aria-modal="true"
-        aria-label="Sign in to ShopPrime"
+        aria-label="Sign in to Zyra Luxe"
         ref={dialogRef}
         onMouseDown={(e) => e.stopPropagation()}
       >

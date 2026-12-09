@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 
 export default function NotFound() {
   useEffect(() => {
-    document.title = 'Page Not Found - ShopPrime';
+    document.title = 'Page Not Found - Zyraluxe';
   }, []);
 
   return (

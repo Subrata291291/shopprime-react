@@ -10,7 +10,7 @@ export default function Wishlist() {
   const fetchIdRef = useRef(0);
 
   useEffect(() => {
-    document.title = 'My Wishlist - ShopPrime';
+    document.title = 'My Wishlist - Zyraluxe';
     if (items.length === 0) {
       setProducts([]);
       return;

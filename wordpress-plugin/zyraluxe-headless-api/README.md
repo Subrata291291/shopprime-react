@@ -17,7 +17,7 @@ React-created orders appear in **WooCommerce > Orders** with normal WooCommerce 
 2. In WordPress, open **Plugins > Add New > Upload Plugin**.
 3. Upload the zip and activate it.
 4. Confirm WooCommerce is active.
-5. The live React origin `https://shopprime-react.netlify.app` and local Vite origins are already allowed. Add any additional React origin to the `zyra_headless_allowed_origins` filter. For example, in a small site plugin or the active theme:
+5. The live React origin `https://zyraluxe.in` and local Vite origins are already allowed. Add any additional React origin to the `zyra_headless_allowed_origins` filter. For example, in a small site plugin or the active theme:
 
 ```php
 add_filter('zyra_headless_allowed_origins', function (array $origins): array {

@@ -62,8 +62,8 @@ describe('AuthProvider', () => {
     });
 
     expect(screen.getByTestId('logged-in')).toHaveTextContent('true');
-    expect(localStorage.getItem('shopprime_token')).toBe('test-token');
-    expect(localStorage.getItem('shopprime_user')).toContain('jane@example.com');
+    expect(localStorage.getItem('Zyraluxe_token')).toBe('test-token');
+    expect(localStorage.getItem('Zyraluxe_user')).toContain('jane@example.com');
 
     fireEvent.click(screen.getByText('Logout'));
 
@@ -72,8 +72,8 @@ describe('AuthProvider', () => {
     });
 
     expect(screen.getByTestId('logged-in')).toHaveTextContent('false');
-    expect(localStorage.getItem('shopprime_token')).toBeNull();
-    expect(localStorage.getItem('shopprime_user')).toBeNull();
+    expect(localStorage.getItem('Zyraluxe_token')).toBeNull();
+    expect(localStorage.getItem('Zyraluxe_user')).toBeNull();
   });
 
   it('keeps the user logged out when login fails', async () => {
@@ -92,12 +92,12 @@ describe('AuthProvider', () => {
     });
 
     expect(screen.getByTestId('logged-in')).toHaveTextContent('false');
-    expect(localStorage.getItem('shopprime_token')).toBeNull();
+    expect(localStorage.getItem('Zyraluxe_token')).toBeNull();
   });
 
   it('keeps an existing session when bootstrap validation fails due to a transient network error', async () => {
-    localStorage.setItem('shopprime_token', 'existing-token');
-    localStorage.setItem('shopprime_user', JSON.stringify({ id: 7, name: 'Existing User', email: 'existing@example.com' }));
+    localStorage.setItem('Zyraluxe_token', 'existing-token');
+    localStorage.setItem('Zyraluxe_user', JSON.stringify({ id: 7, name: 'Existing User', email: 'existing@example.com' }));
     vi.mocked(api.getUser).mockRejectedValue(new Error('Network Error'));
 
     render(
@@ -112,12 +112,12 @@ describe('AuthProvider', () => {
 
     expect(screen.getByTestId('user')).toHaveTextContent('Existing User');
     expect(screen.getByTestId('logged-in')).toHaveTextContent('true');
-    expect(localStorage.getItem('shopprime_token')).toBe('existing-token');
+    expect(localStorage.getItem('Zyraluxe_token')).toBe('existing-token');
   });
 
   it('clears an existing session when bootstrap validation confirms auth failure', async () => {
-    localStorage.setItem('shopprime_token', 'expired-token');
-    localStorage.setItem('shopprime_user', JSON.stringify({ id: 7, name: 'Expired User', email: 'expired@example.com' }));
+    localStorage.setItem('Zyraluxe_token', 'expired-token');
+    localStorage.setItem('Zyraluxe_user', JSON.stringify({ id: 7, name: 'Expired User', email: 'expired@example.com' }));
     vi.mocked(api.getUser).mockRejectedValue({ response: { status: 401 } });
 
     render(
@@ -131,8 +131,8 @@ describe('AuthProvider', () => {
     });
 
     expect(screen.getByTestId('logged-in')).toHaveTextContent('false');
-    expect(localStorage.getItem('shopprime_token')).toBeNull();
-    expect(localStorage.getItem('shopprime_user')).toBeNull();
+    expect(localStorage.getItem('Zyraluxe_token')).toBeNull();
+    expect(localStorage.getItem('Zyraluxe_user')).toBeNull();
   });
 
   it('calls server logout and clears local session on logout', async () => {
@@ -154,6 +154,6 @@ describe('AuthProvider', () => {
 
     await waitFor(() => expect(screen.getByTestId('logged-in')).toHaveTextContent('false'));
     expect(api.logout).toHaveBeenCalledTimes(1);
-    expect(localStorage.getItem('shopprime_token')).toBeNull();
+    expect(localStorage.getItem('Zyraluxe_token')).toBeNull();
   });
 });

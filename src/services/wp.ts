@@ -1,4 +1,4 @@
-﻿import axios from 'axios';
+import axios from 'axios';
 import config, { clearAuthToken, isMockMode, isStoreConfigured, isWpConfigured, setAuthToken } from '../config';
 import type { Product, ShopFilters } from '../types';
 import { mockUser, mockOrders, mockWishlist, mockAddresses, mockPayments } from '../data/mock';
@@ -47,7 +47,7 @@ export const isConfirmedAuthFailure = (err: any): boolean => {
 const handleAuthError = (err: any) => {
   if (isConfirmedAuthFailure(err)) {
     clearAuthToken();
-    window.dispatchEvent(new CustomEvent('shopprime:auth-expired'));
+    window.dispatchEvent(new CustomEvent('Zyraluxe:auth-expired'));
   }
   if (import.meta.env.DEV && isWpConfigured()) {
     console.warn('[WP API]', err?.response?.status, err?.config?.url);

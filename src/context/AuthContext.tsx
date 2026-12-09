@@ -15,7 +15,7 @@ interface AuthContextValue {
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
-const USER_KEY = 'shopprime_user';
+const USER_KEY = 'Zyraluxe_user';
 
 function errorMessage(error: unknown, fallback: string): string {
   const responseMessage = (error as { response?: { data?: { message?: string } } })?.response?.data?.message;
@@ -40,7 +40,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   useEffect(() => {
-    const token = localStorage.getItem('shopprime_token');
+    const token = localStorage.getItem('Zyraluxe_token');
     if (!token) return;
 
     let cancelled = false;
@@ -66,8 +66,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     const onExpired = () => clearSession();
-    window.addEventListener('shopprime:auth-expired', onExpired as EventListener);
-    return () => window.removeEventListener('shopprime:auth-expired', onExpired as EventListener);
+    window.addEventListener('Zyraluxe:auth-expired', onExpired as EventListener);
+    return () => window.removeEventListener('Zyraluxe:auth-expired', onExpired as EventListener);
   }, [clearSession]);
 
   const login = useCallback(async (username: string, password: string) => {

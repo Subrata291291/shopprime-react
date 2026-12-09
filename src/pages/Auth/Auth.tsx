@@ -21,7 +21,7 @@ export default function Auth() {
         </div>
         <p className="auth-trust-note">
           <i className="bi bi-shield-lock" aria-hidden="true"></i>
-          Secure account access powered by ShopPrime
+          Secure account access powered by Zyra Luxe
         </p>
       </div>
     </main>

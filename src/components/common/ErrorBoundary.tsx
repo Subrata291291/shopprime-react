@@ -17,7 +17,7 @@ export default class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBo
   }
 
   componentDidCatch(error: Error, info: ErrorInfo) {
-    console.error('[ShopPrime] Unhandled UI error', error, info.componentStack);
+    console.error('[Zyra Luxe] Unhandled UI error', error, info.componentStack);
   }
 
   render() {

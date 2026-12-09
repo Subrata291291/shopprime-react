@@ -1,4 +1,4 @@
-﻿:root {
+:root {
   --bg: #070a10;
   --panel: #2A2A2A;
   --panel-2: #161d28;
@@ -8975,7 +8975,7 @@ PRODUCTS LIST VIEW
   .home-hero-banner-tile { min-height: 9rem; }
 }
 
-/* GADGETPICKS-style ShopPrime hero (recreation) */
+/* GADGETPICKS-style Zyra Luxe hero (recreation) */
 .home-hero-gp { margin: 1.8rem 0 0; }
 .home-hero-gp-banner {
   position: relative;

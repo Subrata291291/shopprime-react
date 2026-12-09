@@ -465,7 +465,7 @@ export default function Checkout() {
         ],
       };
 
-      window.sessionStorage.setItem('shopprime_last_order', JSON.stringify(orderData));
+      window.sessionStorage.setItem('Zyraluxe_last_order', JSON.stringify(orderData));
 
       if (result.paymentUrl && paymentMethodLabel === 'Razorpay') {
         if (!result.paymentOrderId || (!result.paymentToken && !isLoggedIn)) {

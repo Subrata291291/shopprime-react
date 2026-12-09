@@ -1,4 +1,4 @@
-﻿import { useState, useMemo, useCallback, useEffect } from 'react';
+import { useState, useMemo, useCallback, useEffect } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { api } from '../../services/api';
 import ShopSidebar from '../../components/shop/ShopSidebar';
@@ -64,7 +64,7 @@ export default function Shop() {
   }, [searchParams]);
 
   useEffect(() => {
-    document.title = 'Shop - ShopPrime';
+    document.title = 'Shop - Zyraluxe';
 
     const loadShopData = async () => {
       try {
