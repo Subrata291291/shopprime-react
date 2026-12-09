@@ -174,16 +174,22 @@ const GuestCheckout = ({ items, subtotal, onComplete, onLogin, submitting }: {
         <div className="price-section guest-only">
           <h3 className="price-section-title" style={{ marginBottom: '2rem' }}>Order Summary</h3>
           <div className="guest-order-items mb-4" style={{ borderBottom: '1px solid #2a2a2a', paddingBottom: '1.6rem' }}>
-            {items.map((item: any) => (
-              <OrderItemCard
-                key={`${item.product.id}-${item.selectedColor}`}
-                image={item.product.image}
-                name={item.product.name}
-                specs={item.selectedColor || 'Standard'}
-                qty={item.quantity}
-                price={item.product.price * item.quantity}
-              />
-            ))}
+            {items.map((item: any) => {
+              const unitPrice = (typeof item.variationPrice === 'number' && item.variationPrice > 0) ? item.variationPrice : (item.product?.price || 0);
+              const specs = item.variationLabel || (item.selectedAttributes && Object.keys(item.selectedAttributes).length
+                ? Object.entries(item.selectedAttributes).map(([k, v]) => `${k}: ${v}`).join(', ')
+                : (item.selectedColor || 'Standard'));
+              return (
+                <OrderItemCard
+                  key={`${item.product.id}-${item.variationId || item.selectedColor || 'standard'}`}
+                  image={item.variationImage || item.product.image}
+                  name={item.product.name}
+                  specs={specs}
+                  qty={item.quantity}
+                  price={unitPrice * item.quantity}
+                />
+              );
+            })}
           </div>
           <div className="price-line"><span className="price-label">Subtotal</span><span className="price-value" id="guest-subtotal">{promoApplied ? <><span style={{ textDecoration: 'line-through', color: '#777' }}>{formatCurrency(subtotal)}</span> <span style={{ color: '#4dff4d' }}>{formatCurrency(finalSubtotal)}</span></> : formatCurrency(subtotal)}</span></div>
           <div className="price-line"><span className="price-label">Shipping</span><span className="price-value" style={{ color: '#22C55E', fontWeight: 600 }}>Free Shipping</span></div>
@@ -452,7 +458,7 @@ export default function Checkout() {
           variant: item.variationLabel || item.selectedColor || 'Standard',
           specs: item.variationLabel || (item.selectedAttributes && Object.keys(item.selectedAttributes).length ? Object.entries(item.selectedAttributes).map(([k, v]) => `${k}: ${v}`).join(', ') : (item.selectedColor ? `Color: ${item.selectedColor}` : 'Standard')),
           qty: item.quantity,
-          price: item.variationPrice ?? item.product.price,
+          price: (typeof item.variationPrice === 'number' && item.variationPrice > 0) ? item.variationPrice : (item.product.price || 0),
           variationId: item.variationId,
           selectedAttributes: item.selectedAttributes,
         })),
@@ -639,7 +645,7 @@ export default function Checkout() {
                         <button className="remove-btn" type="button" onClick={() => removeFromCart(item.product.id, item.variationId)}>REMOVE</button>
                       </div>
                     </div>
-                    <div className="item-price">{formatCurrency((item.variationPrice ?? item.product.price) * item.quantity)}</div>
+                    <div className="item-price">{formatCurrency(((typeof item.variationPrice === 'number' && item.variationPrice > 0) ? item.variationPrice : (item.product.price || 0)) * item.quantity)}</div>
                   </div>
                 ))}
               </div>

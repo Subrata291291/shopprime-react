@@ -11,7 +11,7 @@ interface CartItemCardProps {
 
 const CartItemCard = memo(function CartItemCard({ item, onUpdateQuantity, onRemove }: CartItemCardProps) {
   const { product, quantity, variationId, variationLabel, variationPrice, variationImage, selectedColor, selectedSize, selectedAttributes } = item;
-  const unitPrice = variationPrice ?? product.price;
+  const unitPrice = (typeof variationPrice === 'number' && variationPrice > 0) ? variationPrice : (product.price || 0);
   const lineTotal = formatProductPrice(unitPrice * quantity, product);
   const image = variationImage || product.image;
   const attrs = selectedAttributes && Object.keys(selectedAttributes).length > 0

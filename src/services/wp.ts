@@ -264,21 +264,31 @@ export function wpProductToProduct(wp: any): Product {
         if (typeof v === 'number') return { id: v, attributes: [], price: 0, inStock: true };
         const vIsStore = !!v?.prices;
         const vMinor = vIsStore ? Math.pow(10, Number(v?.prices?.currency_minor_unit ?? 2)) : 1;
-        const vPriceRaw = vIsStore ? v?.prices?.price : (v?.price ?? v?.regular_price ?? 0);
-        const vRegularRaw = vIsStore ? v?.prices?.regular_price : (v?.regular_price ?? 0);
-        const vSaleRaw = vIsStore ? v?.prices?.sale_price : (v?.sale_price ?? 0);
+        const pick = (...vals: any[]) => vals.find((x) => x !== '' && x !== undefined && x !== null);
+        const vPriceRaw = vIsStore
+          ? (pick(v?.prices?.price, v?.prices?.sale_price, v?.prices?.regular_price) ?? 0)
+          : (pick(v?.price, v?.sale_price, v?.regular_price) ?? 0);
+        const vRegularRaw = vIsStore ? (pick(v?.prices?.regular_price) ?? 0) : (pick(v?.regular_price) ?? 0);
+        const vSaleRaw = vIsStore ? (pick(v?.prices?.sale_price) ?? 0) : (pick(v?.sale_price) ?? 0);
         const attrs = Array.isArray(v?.attributes)
           ? v.attributes.map((a: any) => ({
               name: String(a?.name ?? a?.attribute ?? a?.id ?? '').trim(),
               value: String(a?.value ?? a?.option ?? '').trim(),
             })).filter((a: any) => a.name && a.value)
           : [];
+        const toMoney = (val: any) => (val === '' || val === undefined || val === null ? undefined : Number(val) / vMinor);
+        const regularPrice = toMoney(vRegularRaw);
+        const salePrice = toMoney(vSaleRaw);
+        let price = toMoney(vPriceRaw);
+        if (!(typeof price === 'number' && Number.isFinite(price) && price > 0)) {
+          price = (typeof salePrice === 'number' && salePrice > 0 ? salePrice : (typeof regularPrice === 'number' && regularPrice > 0 ? regularPrice : (typeof price === 'number' && Number.isFinite(price) ? price : 0)));
+        }
         return {
           id: Number(v?.id),
           attributes: attrs,
-          price: vPriceRaw === '' || vPriceRaw === undefined || vPriceRaw === null ? 0 : Number(vPriceRaw) / vMinor,
-          regularPrice: vRegularRaw ? Number(vRegularRaw) / vMinor : undefined,
-          salePrice: vSaleRaw ? Number(vSaleRaw) / vMinor : undefined,
+          price: price ?? 0,
+          regularPrice,
+          salePrice,
           image: v?.image?.src || v?.images?.[0]?.src || undefined,
           images: Array.isArray(v?.images) ? v.images.map((i: any) => i?.src).filter(Boolean) : (v?.image?.src ? [v.image.src] : undefined),
           inStock: v?.is_in_stock !== undefined ? !!v.is_in_stock : (v?.stock_status ? v.stock_status === 'instock' || v.stock_status === 'onbackorder' : true),
@@ -489,21 +499,31 @@ export const wpService = {
         return list.map((v: any) => {
           const vIsStore = !!v?.prices;
           const vMinor = vIsStore ? Math.pow(10, Number(v?.prices?.currency_minor_unit ?? 2)) : 1;
-          const vPriceRaw = vIsStore ? v?.prices?.price : (v?.price ?? v?.regular_price ?? 0);
-          const vRegularRaw = vIsStore ? v?.prices?.regular_price : (v?.regular_price ?? 0);
-          const vSaleRaw = vIsStore ? v?.prices?.sale_price : (v?.sale_price ?? 0);
+          const pick = (...vals: any[]) => vals.find((x) => x !== '' && x !== undefined && x !== null);
+          const vPriceRaw = vIsStore
+            ? (pick(v?.prices?.price, v?.prices?.sale_price, v?.prices?.regular_price) ?? 0)
+            : (pick(v?.price, v?.sale_price, v?.regular_price) ?? 0);
+          const vRegularRaw = vIsStore ? (pick(v?.prices?.regular_price) ?? 0) : (pick(v?.regular_price) ?? 0);
+          const vSaleRaw = vIsStore ? (pick(v?.prices?.sale_price) ?? 0) : (pick(v?.sale_price) ?? 0);
           const attrs = Array.isArray(v?.attributes)
             ? v.attributes.map((a: any) => ({
                 name: String(a?.name ?? a?.attribute ?? a?.id ?? '').trim(),
                 value: String(a?.value ?? a?.option ?? '').trim(),
               })).filter((a: any) => a.name && a.value)
             : [];
+          const toMoney = (val: any) => (val === '' || val === undefined || val === null ? undefined : Number(val) / vMinor);
+          const regularPrice = toMoney(vRegularRaw);
+          const salePrice = toMoney(vSaleRaw);
+          let price = toMoney(vPriceRaw);
+          if (!(typeof price === 'number' && Number.isFinite(price) && price > 0)) {
+            price = (typeof salePrice === 'number' && salePrice > 0 ? salePrice : (typeof regularPrice === 'number' && regularPrice > 0 ? regularPrice : (typeof price === 'number' && Number.isFinite(price) ? price : 0)));
+          }
           return {
             id: Number(v?.id),
             attributes: attrs,
-            price: vPriceRaw === '' || vPriceRaw === undefined || vPriceRaw === null ? 0 : Number(vPriceRaw) / vMinor,
-            regularPrice: vRegularRaw ? Number(vRegularRaw) / vMinor : undefined,
-            salePrice: vSaleRaw ? Number(vSaleRaw) / vMinor : undefined,
+            price: price ?? 0,
+            regularPrice,
+            salePrice,
             image: v?.image?.src || v?.images?.[0]?.src || undefined,
             images: Array.isArray(v?.images) ? v.images.map((i: any) => i?.src).filter(Boolean) : (v?.image?.src ? [v.image.src] : undefined),
             inStock: v?.is_in_stock !== undefined ? !!v.is_in_stock : (v?.stock_status ? v.stock_status === 'instock' || v.stock_status === 'onbackorder' : true),
@@ -661,10 +681,16 @@ export const wpService = {
       payment_method_title: orderData.paymentMethod || 'Pending payment',
       storefront_url: window.location.origin,
       items: orderData.items?.map((item: any) => ({
-        product_id: item.product.id,
-        quantity: item.quantity,
+        product_id: item.product?.id ?? item.product_id ?? item.id,
+        quantity: item.quantity ?? item.qty ?? 1,
         selectedColor: item.selectedColor,
         selectedSize: item.selectedSize,
+        variation_id: item.variationId ?? item.variation_id,
+        variationId: item.variationId ?? item.variation_id,
+        selectedAttributes: item.selectedAttributes ?? item.variation ?? item.attributes,
+        variation: item.selectedAttributes ?? item.variation ?? item.attributes,
+        variationLabel: item.variationLabel,
+        variationPrice: item.variationPrice,
       })) || [],
     });
     return {

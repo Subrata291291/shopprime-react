@@ -548,7 +548,8 @@ export default function ProductDetails() {
     if (isVariable) {
       const v = getVariationPayload();
       if (v === null || v === undefined) return;
-      addToCart({ ...product, price: v.variationPrice ?? product.price, image: v.variationImage || product.image, sku: v.variationSku || product.sku }, quantity, v.color, undefined, v);
+      const resolvedPrice = (typeof v.variationPrice === 'number' && v.variationPrice > 0) ? v.variationPrice : (product.price || 0);
+      addToCart({ ...product, price: resolvedPrice, image: v.variationImage || product.image, sku: v.variationSku || product.sku }, quantity, v.color, undefined, { ...v, variationPrice: resolvedPrice });
       setAddedToCart(true);
       setTimeout(() => setAddedToCart(false), 2500);
       return;
@@ -562,7 +563,8 @@ export default function ProductDetails() {
     if (isVariable) {
       const v = getVariationPayload();
       if (v === null || v === undefined) return;
-      addToCart({ ...product, price: v.variationPrice ?? product.price, image: v.variationImage || product.image, sku: v.variationSku || product.sku }, quantity, v.color, undefined, v);
+      const resolvedPrice = (typeof v.variationPrice === 'number' && v.variationPrice > 0) ? v.variationPrice : (product.price || 0);
+      addToCart({ ...product, price: resolvedPrice, image: v.variationImage || product.image, sku: v.variationSku || product.sku }, quantity, v.color, undefined, { ...v, variationPrice: resolvedPrice });
       navigate('/checkout');
       return;
     }
