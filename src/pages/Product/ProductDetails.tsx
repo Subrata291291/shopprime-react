@@ -841,18 +841,18 @@ export default function ProductDetails() {
           {/* Action buttons */}
           <div className="product-action-row">
             <button
-              className={`add-to-cart-btn${product.isPreOrder ? ' pre-order' : ''}${(!effectiveInStock && !product.isPreOrder) || (isVariable && !allVariationAttributesSelected) ? ' disabled' : ''}`}
+              className={`add-to-cart-btn${product.isPreOrder ? ' pre-order' : ''}${(!effectiveInStock && !product.isPreOrder) && !(isVariable && variationAttributes.length > 0 && !allVariationAttributesSelected) ? ' disabled' : ''}`}
               onClick={handleAddToCart}
-              disabled={(!effectiveInStock && !product.isPreOrder) || (isVariable && variationAttributes.length > 0 && !allVariationAttributesSelected)}
+              disabled={(!effectiveInStock && !product.isPreOrder) && !(isVariable && variationAttributes.length > 0 && !allVariationAttributesSelected)}
               type="button"
             >
-              {addedToCart ? 'Added!' : product.isPreOrder ? 'Pre-Order' : (isVariable && !allVariationAttributesSelected ? 'Select Options' : 'Add to Cart')}
+              {addedToCart ? 'Added!' : product.isPreOrder ? 'Pre-Order' : 'Add to Cart'}
             </button>
 
             <button
               className="add-to-cart-btn"
               onClick={handleBuyNow}
-              disabled={(!effectiveInStock && !product.isPreOrder) || (isVariable && variationAttributes.length > 0 && !allVariationAttributesSelected)}
+              disabled={(!effectiveInStock && !product.isPreOrder) && !(isVariable && variationAttributes.length > 0 && !allVariationAttributesSelected)}
               type="button"
             >
               Buy Now

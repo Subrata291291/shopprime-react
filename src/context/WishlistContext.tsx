@@ -30,29 +30,29 @@ export function WishlistProvider({ children }: { children: React.ReactNode }) {
   }, [items]);
 
   const addToWishlist = useCallback((product: Product) => {
-    setItems((prev) => {
-      if (prev.find((i) => i.id === product.id)) return prev;
-      toast.success(`${product.name} added to wishlist`);
-      return [...prev, product];
-    });
-  }, []);
+    const exists = items.some((i) => i.id === product.id);
+    if (exists) return;
+    setItems((prev) => (prev.some((i) => i.id === product.id) ? prev : [...prev, product]));
+    toast.success(`${product.name} added to wishlist`);
+  }, [items]);
 
   const removeFromWishlist = useCallback((id: number) => {
+    const exists = items.some((i) => i.id === id);
+    if (!exists) return;
     setItems((prev) => prev.filter((i) => i.id !== id));
     toast.info('Removed from wishlist');
-  }, []);
+  }, [items]);
 
   const toggleWishlist = useCallback((product: Product) => {
-    setItems((prev) => {
-      const exists = prev.find((i) => i.id === product.id);
-      if (exists) {
-        toast.info('Removed from wishlist');
-        return prev.filter((i) => i.id !== product.id);
-      }
-      toast.success(`${product.name} added to wishlist`);
-      return [...prev, product];
-    });
-  }, []);
+    const exists = items.some((i) => i.id === product.id);
+    if (exists) {
+      setItems((prev) => prev.filter((i) => i.id !== product.id));
+      toast.info('Removed from wishlist');
+      return;
+    }
+    setItems((prev) => (prev.some((i) => i.id === product.id) ? prev : [...prev, product]));
+    toast.success(`${product.name} added to wishlist`);
+  }, [items]);
 
   const isInWishlist = (id: number) => items.some((i) => i.id === id);
 
