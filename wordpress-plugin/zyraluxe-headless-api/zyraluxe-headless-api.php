@@ -681,7 +681,16 @@ final class Zyra_Luxe_Headless_API {
             $discount_tax = (float) ($totals['discount_tax'] ?? 0);
             $subtotal = (float) $temp->get_subtotal();
             $shipping_total = (float) $temp->get_shipping_total();
-            $fee_total = (float) $temp->get_fee_total();
+            $fee_total = 0.0;
+            if (method_exists($temp, 'get_fee_total')) {
+                $fee_total = (float) $temp->get_fee_total();
+            } else {
+                foreach ((array) $temp->get_items('fee') as $fee_item) {
+                    if (is_object($fee_item) && method_exists($fee_item, 'get_total')) {
+                        $fee_total += (float) $fee_item->get_total();
+                    }
+                }
+            }
             $tax_total = (float) $temp->get_total_tax();
             $total = (float) $temp->get_total();
             $coupon = new WC_Coupon($code);
