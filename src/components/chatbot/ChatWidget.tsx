@@ -11,6 +11,10 @@ import type {
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 
+const getStoreProductUrl = (productId: number): string => {
+  return `https://store.zyraluxe.in/product/${productId}`;
+};
+
 export default function ChatWidget() {
   const [isOpen, setIsOpen] = useState(false);
   const [input, setInput] = useState("");
@@ -291,9 +295,9 @@ export default function ChatWidget() {
                                   </div>
 
                                   {/* Product Link */}
-                                  {product.permalink && (
+                                  {product.woo_product_id && (
                                     <a
-                                      href={product.permalink}
+                                      href={getStoreProductUrl(product.woo_product_id)}
                                       target="_blank"
                                       rel="noopener noreferrer"
                                       className="ai-chat-product-link"
