@@ -1,6 +1,11 @@
 
 export type ChatRole = "user" | "assistant";
 
+export interface ConversationTurn {
+  role: ChatRole;
+  content: string;
+}
+
 export interface CatalogProduct {
   woo_product_id: number;
   name: string;
@@ -50,6 +55,7 @@ export interface ChatMessage {
 
 export interface ChatRequest {
   message: string;
+  history: ConversationTurn[];
 }
 
 export interface ChatResponse {
@@ -58,4 +64,5 @@ export interface ChatResponse {
   answer: string;
   products: CatalogProduct[];
   product_count: number;
+  resolved_query?: string | null;
 }

@@ -3,7 +3,10 @@ import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 
 import { sendChatMessage } from "../../services/aiChatService";
-import type { ChatMessage } from "../../types/chat";
+import type {
+  ChatMessage,
+  ConversationTurn,
+} from "../../types/chat";
 
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -49,9 +52,19 @@ export default function ChatWidget() {
     setIsLoading(true);
 
     try {
-      // Send message to backend.
-      // Backend handles product retrieval and LLM response.
-      const response = await sendChatMessage(userMessage);
+      // Prepare previous conversation history.
+      const conversationHistory: ConversationTurn[] = messages
+        .slice(-12)
+        .map((item) => ({
+          role: item.role,
+          content: item.content,
+        }));
+
+      // Send current message with previous conversation history.
+      const response = await sendChatMessage(
+        userMessage,
+        conversationHistory
+      );
 
       const assistantMessage: ChatMessage = {
         id: crypto.randomUUID(),
@@ -177,6 +190,53 @@ export default function ChatWidget() {
                       message.products.length > 0 && (
                         <div className="ai-chat-product-list">
                           {message.products.map((product) => {
+                            const isVariableProduct =
+                              product.product_type === "variable";
+
+                            const availableVariations = (
+                              product.variations ?? []
+                            ).filter(
+                              (variation) =>
+                                variation.stock_status === "instock" &&
+                                (variation.stock_quantity === null ||
+                                  variation.stock_quantity > 0)
+                            );
+
+                            const hasBackorderVariations = (
+                              product.variations ?? []
+                            ).some(
+                              (variation) =>
+                                variation.stock_status === "onbackorder"
+                            );
+
+                            const isSimpleProductInStock =
+                              product.stock_status === "instock" &&
+                              (product.stock_quantity === null ||
+                                product.stock_quantity > 0);
+
+                            const isSimpleProductOnBackorder =
+                              product.stock_status === "onbackorder";
+
+                            const stockLabel = isVariableProduct
+                              ? availableVariations.length > 0
+                                ? "Available Options"
+                                : hasBackorderVariations
+                                  ? "Available on Backorder"
+                                  : "Out of Stock"
+                              : isSimpleProductInStock
+                                ? product.stock_quantity !== null
+                                  ? `In Stock (${product.stock_quantity} available)`
+                                  : "In Stock"
+                                : isSimpleProductOnBackorder
+                                  ? "Available on Backorder"
+                                  : "Out of Stock";
+
+                            const isProductAvailable = isVariableProduct
+                              ? availableVariations.length > 0 ||
+                                hasBackorderVariations
+                              : isSimpleProductInStock ||
+                                isSimpleProductOnBackorder;
+
                             const displayPrice =
                               product.display_price ??
                               product.price ??
@@ -222,20 +282,12 @@ export default function ChatWidget() {
                                   {/* Stock Status */}
                                   <div
                                     className={`ai-chat-product-stock ${
-                                      product.stock_status === "instock" &&
-                                      (product.stock_quantity === null ||
-                                        product.stock_quantity > 0)
+                                      isProductAvailable
                                         ? "in-stock"
                                         : "out-of-stock"
                                     }`}
                                   >
-                                    {product.stock_status === "instock" &&
-                                    (product.stock_quantity === null ||
-                                      product.stock_quantity > 0)
-                                      ? product.stock_quantity !== null
-                                        ? `In Stock (${product.stock_quantity} available)`
-                                        : "In Stock"
-                                      : "Out of Stock"}
+                                    {stockLabel}
                                   </div>
 
                                   {/* Product Link */}

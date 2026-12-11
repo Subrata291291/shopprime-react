@@ -4,6 +4,7 @@ import axios from "axios";
 import type {
   ChatRequest,
   ChatResponse,
+  ConversationTurn,
 } from "../types/chat";
 
 const aiApi = axios.create({
@@ -17,11 +18,13 @@ const aiApi = axios.create({
 });
 
 export async function sendChatMessage(
-  message: string
+  message: string,
+  history: ConversationTurn[] = []
 ): Promise<ChatResponse> {
   try {
     const payload: ChatRequest = {
       message,
+      history: history.slice(-12),
     };
 
     const response = await aiApi.post<ChatResponse>(
